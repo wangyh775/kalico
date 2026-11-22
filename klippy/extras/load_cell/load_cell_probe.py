@@ -1011,5 +1011,9 @@ class LoadCellPrinterProbe:
         printer_probe = PrinterProbe(config, wrapper)
         self._printer.add_object("probe", printer_probe)
 
+    def get_load_cell(self):
+        """Return the shared LoadCell used by this probe."""
+        return self._load_cell
+
     def get_status(self, eventtime):
         return self._tapping_move.get_status(eventtime)
