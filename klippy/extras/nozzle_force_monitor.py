@@ -352,6 +352,7 @@ class NozzleForceMonitor:
             self._request_pause("Z_ADJUST_TIMEOUT")
         if not (self.load_cell.is_calibrated() and self.load_cell.is_tared()):
             self._reset_samples()
+            self.decision.votes.clear()
             return True
         if msg.get("errors") or msg.get("overflows"):
             self.sample_errors += 1
@@ -376,6 +377,7 @@ class NozzleForceMonitor:
                 and tare_counts != self._last_tare
             ):
                 self._reset_samples()
+                self.decision.votes.clear()
             self._last_tare = tare_counts
             self._process_sample(
                 timestamp, force_g, xy_velocity, e_velocity,
@@ -394,6 +396,7 @@ class NozzleForceMonitor:
         ):
             self.filtered_force_g = force_g
             self.detector.reset_detection(clear_history=True)
+            self.decision.votes.clear()
         else:
             dt = timestamp - previous
             alpha = (
@@ -477,6 +480,7 @@ class NozzleForceMonitor:
             f"Nozzle monitor: {self.decision.last_reason}; pausing"
         )
         if self.pause_resume.is_paused:
+            self.decision.state = "PAUSED"
             return
         try:
             self.pause_resume.send_pause_command()
@@ -484,6 +488,7 @@ class NozzleForceMonitor:
                 self.reactor.monotonic() + self.pause_delay
             )
             self.gcode.run_script("PAUSE")
+            self.decision.state = "PAUSED"
         except Exception:
             logging.getLogger(__name__).exception(
                 "Nozzle monitor failed to pause print"
