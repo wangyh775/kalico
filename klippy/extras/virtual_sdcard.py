@@ -37,6 +37,7 @@ class VirtualSD:
         self.must_pause_work = self.cmd_from_sd = False
         self.next_file_position = 0
         self.work_timer = None
+        self.before_dispatch_hooks = []
         # Error handling
         gcode_macro = self.printer.load_object(config, "gcode_macro")
         self.on_error_gcode = gcode_macro.load_template(
@@ -273,6 +274,15 @@ class VirtualSD:
     def is_cmd_from_sd(self):
         return self.cmd_from_sd
 
+    def register_before_dispatch(self, callback):
+        """Run optional queued actions at G-code command boundaries.
+
+        A hook returns (script, commit_callback) or None. The script
+        is dispatched before the file's next command. The commit callback
+        only runs if that script finishes without a G-code exception.
+        """
+        self.before_dispatch_hooks.append(callback)
+
     # Background work timer
     def work_handler(self, eventtime):
         logging.info("Starting SD card print (position %d)", self.file_position)
@@ -322,6 +332,14 @@ class VirtualSD:
                 next_file_position = self.file_position + len(line) + 1
             self.next_file_position = next_file_position
             try:
+                for hook in self.before_dispatch_hooks:
+                    result = hook(line)
+                    if result is None:
+                        continue
+                    script, commit_callback = result
+                    self.gcode.run_script(script)
+                    if commit_callback is not None:
+                        commit_callback()
                 self.gcode.run_script(line)
             except self.gcode.error as e:
                 error_message = str(e)
