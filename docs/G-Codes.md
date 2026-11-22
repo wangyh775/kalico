@@ -1053,6 +1053,26 @@ This command takes a reading from the load cell. The response is the percentage
 of the sensors range that was read and the raw value in counts. If the load cell
 is calibrated a force in grams is also reported.
 
+### [nozzle_force_monitor]
+
+The following commands are available when a
+[`[nozzle_force_monitor]`](Config_Reference.md#nozzle_force_monitor)
+section is configured.
+
+#### QUERY_NOZZLE_FORCE_MONITOR
+
+`QUERY_NOZZLE_FORCE_MONITOR`: Report the active force, baseline, deviation,
+threshold, source, and alarm latch.
+
+#### SET_NOZZLE_FORCE_MONITOR
+
+`SET_NOZZLE_FORCE_MONITOR [ENABLE=<0|1>] [RESET=<0|1>]`:
+Enable or disable monitoring and optionally clear a latched anomaly with
+`RESET=1`. Reset also establishes a fresh baseline when printing resumes.
+The module is disabled by default, and `action: log` does not pause.
+`action: pause` uses the existing `PAUSE` macro (including its Z-hop);
+no extra Z motion is added by the monitor.
+
 ### [load_cell_probe]
 
 The following commands are enabled if a
