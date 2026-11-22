@@ -70,7 +70,7 @@ class NozzleForceMonitor:
         source_obj = self.printer.lookup_object(self.source, None)
         if source_obj is None:
             raise self.printer.config_error(
-                "nozzle_force_monitor source '%s' not found" % self.source
+                f"nozzle_force_monitor source '{self.source}' not found"
             )
         if self.source == "load_cell_probe":
             self.load_cell = source_obj.get_load_cell()
@@ -241,12 +241,9 @@ class NozzleForceMonitor:
         }
         self.printer.send_event("nozzle_force_monitor:triggered", info)
         self.gcode.respond_info(
-            "Nozzle force anomaly: delta %.1fg exceeds %.1fg "
-            "for %.2fs (action: %s)"
-            % (
-                self.last_trigger_delta_g, self.threshold_g,
-                self.trigger_duration, self.action,
-            )
+            f"Nozzle force anomaly: delta {self.last_trigger_delta_g:.1f}g "
+            f"exceeds {self.threshold_g:.1f}g for "
+            f"{self.trigger_duration:.2f}s (action: {self.action})"
         )
         if self.action != "pause" or not self._is_printing(eventtime):
             return
@@ -261,7 +258,9 @@ class NozzleForceMonitor:
             )
             self.gcode.run_script("PAUSE")
         except Exception:
-            logging.exception("Nozzle force monitor failed to pause print")
+            logging.getLogger(__name__).exception(
+                "Nozzle force monitor failed to pause print"
+            )
 
     cmd_SET_NOZZLE_FORCE_MONITOR_help = (
         "Enable/disable nozzle force monitoring and reset a latched alarm"
@@ -285,15 +284,13 @@ class NozzleForceMonitor:
 
     def _status_message(self):
         return (
-            "Nozzle force monitor: enabled=%s triggered=%s "
-            "source=%s action=%s layer=%s armed=%s "
-            "force=%s baseline=%s delta=%s threshold=%.1fg errors=%d"
-            % (
-                self.enabled, self.triggered, self.source, self.action,
-                self.current_layer, self.layer_armed,
-                self.filtered_force_g, self.baseline_force_g,
-                self.delta_force_g, self.threshold_g, self.sample_errors,
-            )
+            f"Nozzle force monitor: enabled={self.enabled} "
+            f"triggered={self.triggered} source={self.source} "
+            f"action={self.action} layer={self.current_layer} "
+            f"armed={self.layer_armed} force={self.filtered_force_g} "
+            f"baseline={self.baseline_force_g} delta={self.delta_force_g} "
+            f"threshold={self.threshold_g:.1f}g "
+            f"errors={self.sample_errors}"
         )
 
     def cmd_QUERY_NOZZLE_FORCE_MONITOR(self, gcmd):
