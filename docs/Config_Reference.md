@@ -6072,59 +6072,72 @@ data_ready_pin:
 
 ### [nozzle_force_monitor]
 
-Optional, experimental print-time load-cell force anomaly detection. This
-module subscribes to the **existing** calibrated `[load_cell_probe]` force
-stream (or a configured `[load_cell]`); it does not initialize a second ADC.
-A deviation from the force baseline is **not proof of a nozzle clog**:
-travel acceleration, collisions, cable forces, and thermal drift can also
-produce excursions. Validate and tune thresholds on the actual machine
-before using automatic pause.
+Experimental nozzle rebound monitoring with a bounded 60-second force
+history. The module subscribes to the existing calibrated
+`[load_cell_probe]` or `[load_cell]` stream. It does **not** configure
+another ADC. A rebound pattern is not unique evidence of a clog.
 
 ```
 [nozzle_force_monitor]
 #source: load_cell_probe
-#   Sensor object to subscribe to. The default is load_cell_probe.
-#   A standalone [load_cell] or [load_cell name] is also supported.
 #enable: False
-#   Enable detection. Disabled by default.
 #action: log
-#   "log" reports the anomaly; "pause" invokes the existing PAUSE
-#   command, including any user-defined Z-hop or park macro. Default: log.
-#threshold_g: 100.0
-#   Absolute deviation from the baseline (grams of force). Must be >0.
-#   This default is an example, NOT a calibrated clog threshold.
-#trigger_duration: 0.5
-#   Continuous over-threshold time in seconds, minimum 0.05.
+#   "log" reports a repeated rebound anomaly; "pause" calls the existing
+#   PAUSE macro (whose Z-hop/park commands are reused).
+#threshold_g: 500.0
+#   Directional force excursion amplitude threshold in gram-force units.
+#   Illustrative ONLY; must be calibrated for the nozzle and material.
+#polarity: negative
+#   "negative" detects sharp negative force deviations and recovery;
+#   "positive" reverses the direction if the sensor orientation differs.
+#window_s: 60.0
+#   Length of the time-based history and repeated-event voting window.
+#history_interval: 0.1
+#   Maximum temporal resolution retained in the in-memory history.
+#required_events: 3
+#   Minimum confirmed rebounds at comparable velocities before alarm.
 #baseline_duration: 1.0
-#   Time in seconds used to establish a baseline at print start.
+#   Duration of initial normal-force baseline after eligibility.
+#recovery_fraction: 0.3
+#   A candidate pulse completes when its force deviation recovers below
+#   this fraction of the pulse detection threshold.
+#max_pulse_s: 4.0
+#   Pulses lasting longer than this are discarded; they are not rebounds.
+#min_event_interval: 1.0
+#   Minimum separation between confirmed rebound events.
+#min_xy_velocity: 5.0
+#min_e_velocity: 0.1
+#   Positive XY and filament extrusion speeds needed to count events;
+#   units are mm/s. Stationary extrusion is excluded by default.
+#speed_tolerance: 0.35
+#   Relative speed similarity tolerance for repeat-event voting.
 #filter_time: 0.05
-#   Exponential low-pass time constant in seconds; 0 disables filtering.
+#   Exponential force low-pass time constant in seconds; 0 disables.
 #pause_delay: 0.5
-#   Delay after requesting the SD pause and before running PAUSE.
+#   Delay between requesting pause and executing the existing PAUSE macro.
 #min_layer: 2
-#   Minimum 1-based layer number at which detection may start. Default 2,
-#   so the first layer cannot trigger a pause. Set to 0 only when the
-#   first-layer protection is intentionally disabled.
+#   Ignore first layer. Set 0 only to intentionally disable this guard.
 #layer_grace: 2.0
-#   Additional guard time in seconds after entering an eligible layer.
-#   No force is evaluated during this time, and the force baseline is
-#   rebuilt after the grace period.
+#   Wait after a layer becomes eligible before recording candidates.
 ```
 
-Detection is limited to prints reporting the `print_stats` state
-`printing` (typically `[virtual_sdcard]`). For `min_layer > 0`, the
-slicer MUST report a current layer using `SET_PRINT_STATS_INFO`; absent
-layer metadata keeps the detection disarmed, rather than risking a
-first-layer false pause. For OrcaSlicer, put
-`SET_PRINT_STATS_INFO TOTAL_LAYER=[total_layer_count]` in **Machine start
-G-code** and `SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}` in
-**Layer change G-code**. Both commands are needed for `print_stats` to
-recognize the layer counter; keep any existing custom start G-code.
-Layer numbers are 1-based. The module requires a
-calibrated and tared load cell. ADC errors, overflows, sample gaps,
-and tare changes reset the reference. An alarm remains latched until
-`SET_NOZZLE_FORCE_MONITOR RESET=1`; it never automatically resumes.
-Use the `[pause_resume]` section for `action: pause`.
+When `min_layer > 0`, layer metadata must be supplied by the slicer;
+otherwise detection stays disarmed. In OrcaSlicer, add
+`SET_PRINT_STATS_INFO TOTAL_LAYER=[total_layer_count]` to machine start
+G-code and `SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}` to layer
+change G-code. The force buffer records only while the job is printing,
+and the event detector runs only after the layer guard. Missing/invalid
+sensor samples reset the detector. The load-cell signal's force sign,
+magnitude, event timing, and motion dependence must be verified with
+on-machine tests. The optional pause is not a hardware emergency stop.
+
+The `motion_report` status supplies requested live XY and E velocities
+(approximately every 0.25s). These are not independently measured actual
+filament flow rates; the 660Hz ADC data are only approximately synchronized
+to these speed snapshots. Fast speed changes can therefore invalidate the
+speed assumption. The supplied offline demonstration CSVs do not contain
+these velocities, so the speed-conditioned classifier cannot be validated
+against them directly.
 
 ### [load_cell_probe]
 Load Cell Probe. This combines the functionality of a [probe] and a [load_cell].
