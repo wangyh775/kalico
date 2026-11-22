@@ -6070,6 +6070,46 @@ data_ready_pin:
 ```
 
 
+### [nozzle_force_monitor]
+
+Optional, experimental print-time load-cell force anomaly detection. This
+module subscribes to the **existing** calibrated `[load_cell_probe]` force
+stream (or a configured `[load_cell]`); it does not initialize a second ADC.
+A deviation from the force baseline is **not proof of a nozzle clog**:
+travel acceleration, collisions, cable forces, and thermal drift can also
+produce excursions. Validate and tune thresholds on the actual machine
+before using automatic pause.
+
+```
+[nozzle_force_monitor]
+#source: load_cell_probe
+#   Sensor object to subscribe to. The default is load_cell_probe.
+#   A standalone [load_cell] or [load_cell name] is also supported.
+#enable: False
+#   Enable detection. Disabled by default.
+#action: log
+#   "log" reports the anomaly; "pause" invokes the existing PAUSE
+#   command, including any user-defined Z-hop or park macro. Default: log.
+#threshold_g: 100.0
+#   Absolute deviation from the baseline (grams of force). Must be >0.
+#   This default is an example, NOT a calibrated clog threshold.
+#trigger_duration: 0.5
+#   Continuous over-threshold time in seconds, minimum 0.05.
+#baseline_duration: 1.0
+#   Time in seconds used to establish a baseline at print start.
+#filter_time: 0.05
+#   Exponential low-pass time constant in seconds; 0 disables filtering.
+#pause_delay: 0.5
+#   Delay after requesting the SD pause and before running PAUSE.
+```
+
+Detection is limited to prints reporting the `print_stats` state
+`printing` (typically `[virtual_sdcard]`). The module requires a
+calibrated and tared load cell. ADC errors, overflows, sample gaps,
+and tare changes reset the reference. An alarm remains latched until
+`SET_NOZZLE_FORCE_MONITOR RESET=1`; it never automatically resumes.
+Use the `[pause_resume]` section for `action: pause`.
+
 ### [load_cell_probe]
 Load Cell Probe. This combines the functionality of a [probe] and a [load_cell].
 
