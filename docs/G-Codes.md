@@ -1055,22 +1055,21 @@ is calibrated a force in grams is also reported.
 
 ### [nozzle_force_monitor]
 
-The following commands are available when
-[`[nozzle_force_monitor]`](Config_Reference.md#nozzle_force_monitor)
-is configured.
+The `[nozzle_force_monitor]` section enables the following commands.
 
 #### QUERY_NOZZLE_FORCE_MONITOR
 
-`QUERY_NOZZLE_FORCE_MONITOR`: Reports the latest filtered force, active
-layer gate, rolling-window rebound event count, and matched event count.
+`QUERY_NOZZLE_FORCE_MONITOR`: Show current layer, controller state,
+effective extrusion distance, rebound votes, correction count, and
+cumulative automatic Z offset.
 
 #### SET_NOZZLE_FORCE_MONITOR
 
 `SET_NOZZLE_FORCE_MONITOR [ENABLE=<0|1>] [RESET=<0|1>]`:
-Enable or disable monitoring; `RESET=1` clears the latched alarm,
-rolling force history, and rebound event history. Monitoring is disabled
-by default. `action: pause` uses the existing `PAUSE` macro and
-does not introduce a second Z-hop.
+Enable or disable monitoring and optionally clear a latched alarm.
+`RESET=1` clears current rebound detection votes, but never silently
+removes a physical Z correction or overwrites a user's offset.
+The `PAUSE` macro owns emergency Z-hop and park movement.
 
 ### [load_cell_probe]
 
