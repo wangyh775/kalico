@@ -6101,10 +6101,26 @@ before using automatic pause.
 #   Exponential low-pass time constant in seconds; 0 disables filtering.
 #pause_delay: 0.5
 #   Delay after requesting the SD pause and before running PAUSE.
+#min_layer: 2
+#   Minimum 1-based layer number at which detection may start. Default 2,
+#   so the first layer cannot trigger a pause. Set to 0 only when the
+#   first-layer protection is intentionally disabled.
+#layer_grace: 2.0
+#   Additional guard time in seconds after entering an eligible layer.
+#   No force is evaluated during this time, and the force baseline is
+#   rebuilt after the grace period.
 ```
 
 Detection is limited to prints reporting the `print_stats` state
-`printing` (typically `[virtual_sdcard]`). The module requires a
+`printing` (typically `[virtual_sdcard]`). For `min_layer > 0`, the
+slicer MUST report a current layer using `SET_PRINT_STATS_INFO`; absent
+layer metadata keeps the detection disarmed, rather than risking a
+first-layer false pause. For OrcaSlicer, put
+`SET_PRINT_STATS_INFO TOTAL_LAYER=[total_layer_count]` in **Machine start
+G-code** and `SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}` in
+**Layer change G-code**. Both commands are needed for `print_stats` to
+recognize the layer counter; keep any existing custom start G-code.
+Layer numbers are 1-based. The module requires a
 calibrated and tared load cell. ADC errors, overflows, sample gaps,
 and tare changes reset the reference. An alarm remains latched until
 `SET_NOZZLE_FORCE_MONITOR RESET=1`; it never automatically resumes.
