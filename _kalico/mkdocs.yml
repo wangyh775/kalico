@@ -34,6 +34,7 @@ plugins:
   mkdocs-simple-hooks:
     hooks:
       on_page_markdown: "mkdocs_hooks:transform"
+      on_config: "mkdocs_hooks:on_config"
   gh-admonitions:
   redirects:
     redirect_maps:
@@ -114,6 +115,7 @@ nav:
     - PID.md
     - MPC.md
     - Dockable_Probe.md
+    - INDX.md
   - G-Code Reference:
     - G-Codes.md
     - Command_Templates.md
@@ -148,6 +150,7 @@ nav:
     - Using_PWM_Tools.md
   - Developer Documentation:
     - Code_Overview.md
+    - Developer_Cookbook.md
     - Kinematics.md
     - Protocol.md
     - API_Server.md
@@ -180,4 +183,8 @@ nav:
       - mydocs/MPCV2/投影梯度下降法求解MPC问题.md
     - mydocs/串口压力传感器.md
     - mydocs/温度数据采集模块.md
+    - mydocs/temperature_fusion_design.md
     - mydocs/ExtrusionPressureControl.md
+    - mydocs/Load_Cell.md
+    - mydocs/巴特沃斯滤波器.md
+    - mydocs/temperature_fusion_design.md

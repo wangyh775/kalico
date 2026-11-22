@@ -2,286 +2,310 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
          <loc>https://docs.kalico.gg/index.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/API_Server.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Axis_Twist_Compensation.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/BLTouch.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Beaglebone.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Bed_Level.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Bed_Mesh.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Benchmarks.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Bleeding_Edge.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Bootloader_Entry.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Bootloaders.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/CANBUS.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/CANBUS_Troubleshooting.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/CANBUS_protocol.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/CONTRIBUTING.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Code_Overview.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Command_Templates.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Config_Changes.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Config_Reference.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Config_Reference_Bleeding_Edge.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Config_checks.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Contact.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Debugging.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Delta_Calibrate.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
+    </url>
+    <url>
+         <loc>https://docs.kalico.gg/Developer_Cookbook.html</loc>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Dockable_Probe.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Endstop_Phase.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Example_Configs.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Exclude_Object.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/FAQ.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Features.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/G-Code_Shell_Command.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/G-Codes.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Hall_Filament_Width_Sensor.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
+    </url>
+    <url>
+         <loc>https://docs.kalico.gg/INDX.html</loc>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Installation.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Kalico_Additions.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Kinematics.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Load_Cell.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/MCU_Commands.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/MPC.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Manual_Level.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Measuring_Resonances.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Migrating_from_Klipper.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Multi_MCU_Homing.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Nonlinear_Pressure_Advance.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/OctoPrint.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Overview.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/PID.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Packaging.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Pressure_Advance.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Probe_Calibrate.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Protocol.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/RPi_microcontroller.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Resonance_Compensation.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Rotation_Distance.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/SDCard_Updates.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Skew_Correction.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Slicers.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Sponsors.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Status_Reference.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/TMC_Drivers.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/TSL1401CL_Filament_Width_Sensor.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Telemetry.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Using_PWM_Tools.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/Z_Calibration.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/mydocs/AGENTS.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/mydocs/ExtrusionPressureControl.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
+    </url>
+    <url>
+         <loc>https://docs.kalico.gg/mydocs/Load_Cell.html</loc>
+         <lastmod>2026-11-22</lastmod>
+    </url>
+    <url>
+         <loc>https://docs.kalico.gg/mydocs/temperature_fusion_design.html</loc>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/mydocs/%E4%B8%B2%E5%8F%A3%E5%8E%8B%E5%8A%9B%E4%BC%A0%E6%84%9F%E5%99%A8.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
+    </url>
+    <url>
+         <loc>https://docs.kalico.gg/mydocs/%E5%B7%B4%E7%89%B9%E6%B2%83%E6%96%AF%E6%BB%A4%E6%B3%A2%E5%99%A8.html</loc>
+         <lastmod>2026-11-22</lastmod>
+    </url>
+    <url>
+         <loc>https://docs.kalico.gg/mydocs/%E5%BE%85%E6%B5%8B%E8%AF%95%E9%A1%B9.html</loc>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/mydocs/%E6%B8%A9%E5%BA%A6%E6%95%B0%E6%8D%AE%E9%87%87%E9%9B%86%E6%A8%A1%E5%9D%97.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/mydocs/MPCV2/MPC%20v2%20%E7%AE%97%E6%B3%95%E6%8A%80%E6%9C%AF%E6%96%87%E6%A1%A3.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/mydocs/MPCV2/MPC_V2.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
     <url>
          <loc>https://docs.kalico.gg/mydocs/MPCV2/%E6%8A%95%E5%BD%B1%E6%A2%AF%E5%BA%A6%E4%B8%8B%E9%99%8D%E6%B3%95%E6%B1%82%E8%A7%A3MPC%E9%97%AE%E9%A2%98.html</loc>
-         <lastmod>2026-05-10</lastmod>
+         <lastmod>2026-11-22</lastmod>
     </url>
 </urlset>
