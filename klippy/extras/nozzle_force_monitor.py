@@ -75,7 +75,7 @@ class NozzleForceMonitor:
             polarity=self.polarity,
         )
         self.force_history = collections.deque(
-            maxlen=int(math.ceil(self.window_s / self.history_interval)) + 2
+            maxlen=math.ceil(self.window_s / self.history_interval) + 2
         )
         self._last_history_time = None
         self._last_sample_time = None
