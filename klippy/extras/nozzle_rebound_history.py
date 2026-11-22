@@ -36,7 +36,7 @@ class ReboundHistory:
         self.required_events = required_events
         self.polarity = -1.0 if polarity == "negative" else 1.0
         self.history = collections.deque(
-            maxlen=max(10, int(math.ceil(window_s / sample_interval)) + 2)
+            maxlen=max(10, math.ceil(window_s / sample_interval) + 2)
         )
         self.events = collections.deque(maxlen=1024)
         self.reset_detection(clear_history=True)
