@@ -13,6 +13,8 @@ class NozzleForceMonitor:
         self.printer = config.get_printer()
         self.reactor = self.printer.get_reactor()
         self.gcode = self.printer.lookup_object("gcode")
+        # Ensure motion_report is loaded even without an explicit section.
+        self.printer.load_object(config, "motion_report")
         self.source = config.get("source", "load_cell_probe")
         if not (
             self.source in ("load_cell_probe", "load_cell")
@@ -223,9 +225,15 @@ class NozzleForceMonitor:
 
     def _process_sample(self, timestamp, force_g, xy_velocity, e_velocity):
         previous = self._last_sample_time
-        if previous is None or timestamp <= previous or timestamp - previous > 0.25:
+        if (
+            previous is None
+            or timestamp <= previous
+            or timestamp - previous > 0.25
+        ):
             self.filtered_force_g = force_g
-            self._reset_detector()
+            # A data gap invalidates the pulse but must not undo the
+            # already-established layer gate.
+            self.detector.reset_detection(clear_history=True)
         else:
             dt = timestamp - previous
             alpha = (
