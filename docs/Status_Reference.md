@@ -371,19 +371,22 @@ The following status variables are available when
 [`[nozzle_force_monitor]`](Config_Reference.md#nozzle_force_monitor)
 is configured:
 
-- `enabled`: whether anomaly detection is enabled.
-- `current_layer`: last reported 1-based slicer layer (null if unknown).
-- `min_layer`: earliest eligible layer (default 2, skipping first layer).
-- `layer_armed`: true only after the required layer and grace period.
-- `layer_grace`: time after layer activation before collecting a new baseline.
-- `triggered`: whether an alarm is currently latched.
-- `source`: load cell object supplying the force stream.
-- `action`: `log` or `pause`.
-- `force_g`, `baseline_g`, `delta_g`: filtered force, baseline, and
-  signed deviation in gram-force units; values may be null.
-- `threshold_g` and `trigger_duration`: configured alarm parameters.
-- `trigger_count`, `sample_errors`: event and invalid batch counters.
-- `last_trigger_force_g`, `last_trigger_delta_g`: last trigger values.
+- `enabled`, `triggered`, `source`, `action`: control and alarm status.
+- `current_layer`, `min_layer`, `layer_armed`: slicer-layer safety gate.
+- `force_g`, `baseline_g`, `delta_g`: current filtered force,
+  reference force, and deviation in gram-force units.
+- `threshold_g`, `window_s`, `required_events`: detection settings.
+- `event_count`: total recovered rebound candidates within the 60-second
+  voting window. `matching_events`: count with comparable XY/E speeds
+  to the most recently confirmed event.
+- `recent_force`: aggregated ~1-second rows over the last 60 seconds,
+  containing `time_s`, `force_mean_g`, `force_min_g`,
+  `force_max_g`, `xy_velocity`, `e_velocity`, and `count`.
+- `recent_rebounds`: recent confirmed pulse events with amplitude,
+  duration, and the estimated commanded XY/E velocities.
+- `last_event`: most recently confirmed event, or null.
+- `trigger_count`, `sample_errors`, `last_trigger_force_g`, and
+  `last_trigger_delta_g`: monitoring diagnostics.
 
 ## load_cell_probe
 
