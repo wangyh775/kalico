@@ -4,7 +4,6 @@
 import collections
 import logging
 import math
-import re
 
 from .nozzle_first_layer import ExtrusionDistance, LayerDecision
 from .nozzle_rebound_history import ReboundHistory
@@ -159,6 +158,7 @@ class NozzleForceMonitor:
         self._arm_time = None
         self._last_layer = None
         self._printing = False
+        self._job_active = False
         self._last_tare = None
         self._last_sample_time = None
         self._last_history_time = None
@@ -246,7 +246,8 @@ class NozzleForceMonitor:
         self.detector.reset_detection(clear_history=True)
 
     def _begin_print(self):
-        # Refuse new automatic adjustment while old offset cleanup is pending.
+        # A new file starts here, not a resume of the same paused file.
+        self._job_active = True
         self.decision.reset()
         self.distance.reset()
         self._reset_samples()
@@ -263,6 +264,7 @@ class NozzleForceMonitor:
 
     def _handle_job_end(self):
         self._printing = False
+        self._job_active = False
         self.layer_armed = False
         self.decision.change_layer(None)
         self._reset_samples()
@@ -319,8 +321,9 @@ class NozzleForceMonitor:
                 self._reset_samples()
                 self.distance._previous = None
             return True
-        if not self._printing:
+        if not self._job_active:
             self._begin_print()
+        self._printing = True
         self.current_layer = (status.get("info") or {}).get(
             "current_layer"
         )
@@ -353,6 +356,7 @@ class NozzleForceMonitor:
         if msg.get("errors") or msg.get("overflows"):
             self.sample_errors += 1
             self._reset_samples()
+            self.decision.votes.clear()
             return True
         for sample in msg.get("data", ()):
             if len(sample) < 4:
@@ -428,8 +432,8 @@ class NozzleForceMonitor:
             self.normal_action, now,
         )
         if action == "adjust":
-            if self.offset_conflict or self._z_cleanup_needed and (
-                self.decision.adjust_count == 0
+            if self.offset_conflict or (
+                self._z_cleanup_needed and self.decision.adjust_count == 0
             ):
                 self._request_pause("Z_OFFSET_CONFLICT")
             else:
