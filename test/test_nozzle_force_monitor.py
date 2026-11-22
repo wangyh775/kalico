@@ -448,3 +448,68 @@ def test_history_bounded_to_one_minute():
     for index in range(1300):
         d.update(round(index * .1, 3), 0, 40, .8)
     assert len(d.history) <= 602
+
+
+def test_job_end_removes_only_own_z_offset_without_moving():
+    printer, monitor = make_monitor(first_layer_action="z_adjust")
+    printer.stats.layer = 1
+    emit(printer)
+    assert printer.sd.dispatch(printer.gcode, "G0 X110")
+    assert round(printer.gcode_move.offset, 3) == 0.02
+    printer.stats.state = "complete"
+    monitor._handle_job_end()
+    run_callbacks(printer)
+    assert round(printer.gcode_move.offset, 3) == 0.0
+    assert not monitor._z_cleanup_needed
+    assert printer.gcode.scripts[-1].endswith("MOVE=0")
+
+
+def test_manual_z_offset_change_prevents_automatic_cleanup():
+    printer, monitor = make_monitor(first_layer_action="z_adjust")
+    printer.stats.layer = 1
+    emit(printer)
+    assert printer.sd.dispatch(printer.gcode, "G0 X110")
+    printer.gcode_move.offset += 0.01
+    printer.stats.state = "complete"
+    monitor._handle_job_end()
+    run_callbacks(printer)
+    assert round(printer.gcode_move.offset, 3) == 0.03
+    assert monitor.offset_conflict
+    assert monitor._z_cleanup_needed
+
+
+def test_pending_adjustment_timeout_requests_pause():
+    printer, monitor = make_monitor(first_layer_action="z_adjust")
+    printer.stats.layer = 1
+    emit(printer)
+    assert monitor.decision.state == "ADJUST_PENDING"
+    printer.reactor.now = 17.5
+    printer.cell.publish(17.5, 0.0)
+    assert monitor.triggered
+    assert monitor.decision.last_reason == "Z_ADJUST_TIMEOUT"
+    run_callbacks(printer)
+    assert printer.pause.sent == 1
+    assert monitor.decision.state == "PAUSED"
+
+
+def test_layer_transition_cancels_unapplied_z_adjustment():
+    printer, monitor = make_monitor(first_layer_action="z_adjust")
+    printer.stats.layer = 1
+    emit(printer)
+    assert monitor.decision.state == "ADJUST_PENDING"
+    printer.stats.layer = 2
+    printer.reactor.now = 7.2
+    printer.cell.publish(7.2, 0.0)
+    assert monitor.decision.state == "MONITORING"
+    assert not printer.sd.dispatch(printer.gcode, "G0 X120")
+
+
+def test_first_layer_distance_window_does_not_require_fast_xy():
+    distance = ExtrusionDistance(
+        min_xy_velocity=1.0, min_e_velocity=0.03
+    )
+    p = SimpleNamespace
+    distance.observe(0.0, p(x=0, y=0, e=0), 2, 0.06)
+    assert distance.observe(
+        0.5, p(x=1, y=0, e=0.03), 2, 0.06
+    ) == 1.0
