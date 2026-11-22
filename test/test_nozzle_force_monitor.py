@@ -70,9 +70,13 @@ class FakeProbe:
 class FakePrintStats:
     def __init__(self):
         self.state = "printing"
+        self.layer = 2
 
     def get_status(self, eventtime):
-        return {"state": self.state}
+        return {
+            "state": self.state,
+            "info": {"current_layer": self.layer},
+        }
 
 
 class FakePauseResume:
@@ -132,6 +136,12 @@ class FakeConfig:
     def getchoice(self, name, choices, default=None):
         return choices[self.values.get(name, default)]
 
+    def getint(self, name, default=None, minval=None):
+        value = int(self.values.get(name, default))
+        if minval is not None:
+            assert value >= minval
+        return value
+
     def getfloat(self, name, default=None, minval=None, above=None):
         value = float(self.values.get(name, default))
         if minval is not None:
@@ -153,6 +163,7 @@ def make_monitor(**kwargs):
         "threshold_g": 20,
         "trigger_duration": 0.4,
         "filter_time": 0,
+        "layer_grace": 0,
     }
     options.update(kwargs)
     monitor = NozzleForceMonitor(FakeConfig(printer, **options))
@@ -254,3 +265,56 @@ def test_sensor_error_invalidates_baseline_and_tare():
     printer.cell.publish(0.7, 40.0, tare=11)
     assert monitor.baseline_force_g is None
     assert not monitor.triggered
+
+
+def test_first_layer_force_never_triggers_pause():
+    printer, monitor = make_monitor(action="pause")
+    printer.print_stats.layer = 1
+    for t in (0.0, 0.2, 0.3, 0.5, 0.75, 1.0):
+        printer.cell.publish(t, 5.0 if t < 0.3 else 100.0)
+    assert not monitor.triggered
+    assert not monitor.layer_armed
+    assert not printer.reactor.callbacks
+    assert printer.pause_resume.sent == 0
+
+
+def test_missing_layer_metadata_fails_closed():
+    printer, monitor = make_monitor(action="pause")
+    printer.print_stats.layer = None
+    for t in (0.0, 0.2, 0.3, 0.5, 0.75):
+        printer.cell.publish(t, 5.0 if t < 0.3 else 100.0)
+    assert not monitor.triggered
+    assert monitor.baseline_force_g is None
+    assert not monitor.layer_armed
+    assert printer.pause_resume.sent == 0
+
+
+def test_layer_transition_rebaselines_without_old_force():
+    printer, monitor = make_monitor(action="pause")
+    printer.print_stats.layer = 1
+    printer.cell.publish(0.0, 200.0)
+    printer.cell.publish(0.2, 200.0)
+    printer.cell.publish(0.4, 200.0)
+    assert not monitor.triggered
+    printer.print_stats.layer = 2
+    establish_baseline(printer.cell)
+    assert monitor.baseline_force_g == 5.0
+    printer.cell.publish(0.3, 5.0)
+    assert not monitor.triggered
+    assert not printer.reactor.callbacks
+
+
+def test_layer_grace_ignores_early_second_layer_spikes():
+    printer, monitor = make_monitor(action="pause", layer_grace=2.0)
+    printer.print_stats.layer = 1
+    printer.cell.publish(0.0, 5.0)
+    printer.reactor.now = 10.0
+    printer.print_stats.layer = 2
+    for timestamp in (0.1, 0.2, 0.4, 0.7):
+        printer.cell.publish(timestamp, 100.0)
+    assert not monitor.triggered
+    assert monitor.baseline_force_g is None
+    printer.reactor.now = 12.1
+    establish_baseline(printer.cell)
+    assert monitor.baseline_force_g == 5.0
+    assert monitor.layer_armed
