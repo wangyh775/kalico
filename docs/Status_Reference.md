@@ -365,6 +365,22 @@ The following information is available for each `[load_cell name]`:
 - 'min_force_g': The minimum force in grams, over the last polling period.
 - 'max_force_g': The maximum force in grams, over the last polling period.
 
+## nozzle_force_monitor
+
+The following status variables are available when
+[`[nozzle_force_monitor]`](Config_Reference.md#nozzle_force_monitor)
+is configured:
+
+- `enabled`: whether anomaly detection is enabled.
+- `triggered`: whether an alarm is currently latched.
+- `source`: load cell object supplying the force stream.
+- `action`: `log` or `pause`.
+- `force_g`, `baseline_g`, `delta_g`: filtered force, baseline, and
+  signed deviation in gram-force units; values may be null.
+- `threshold_g` and `trigger_duration`: configured alarm parameters.
+- `trigger_count`, `sample_errors`: event and invalid batch counters.
+- `last_trigger_force_g`, `last_trigger_delta_g`: last trigger values.
+
 ## load_cell_probe
 
 The following information is available for `[load_cell_probe]`:
