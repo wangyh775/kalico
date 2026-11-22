@@ -372,6 +372,10 @@ The following status variables are available when
 is configured:
 
 - `enabled`: whether anomaly detection is enabled.
+- `current_layer`: last reported 1-based slicer layer (null if unknown).
+- `min_layer`: earliest eligible layer (default 2, skipping first layer).
+- `layer_armed`: true only after the required layer and grace period.
+- `layer_grace`: time after layer activation before collecting a new baseline.
 - `triggered`: whether an alarm is currently latched.
 - `source`: load cell object supplying the force stream.
 - `action`: `log` or `pause`.
