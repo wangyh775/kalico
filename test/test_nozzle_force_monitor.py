@@ -205,10 +205,11 @@ def test_pause_uses_existing_pause_macro():
     printer, monitor = make_monitor(action="pause")
     establish_baseline(printer.cell)
     printer.cell.publish(0.3, 40.0)
-    printer.cell.publish(0.8, 40.0)
+    printer.cell.publish(0.5, 40.0)
+    printer.cell.publish(0.75, 40.0)
     assert monitor.triggered
     assert not printer.gcode.scripts  # Do not invoke G-code in ADC callback.
-    printer.reactor.callbacks.pop()(0.8)
+    printer.reactor.callbacks.pop()(0.75)
     assert printer.pause_resume.sent == 1
     assert printer.gcode.scripts == ["PAUSE"]
     assert len(printer.reactor.pauses) == 1
@@ -225,7 +226,8 @@ def test_no_alarm_outside_printing_and_reset_clears_latch():
     printer.print_stats.state = "printing"
     establish_baseline(printer.cell)
     printer.cell.publish(0.3, 40.0)
-    printer.cell.publish(0.8, 40.0)
+    printer.cell.publish(0.5, 40.0)
+    printer.cell.publish(0.75, 40.0)
     assert monitor.triggered
 
     class Gcmd:
