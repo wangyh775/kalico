@@ -171,6 +171,7 @@ class NozzleForceMonitor:
         self.last_trigger_delta_g = None
         self._z_expected = None
         self._z_cleanup_needed = False
+        self._cleanup_total = 0.0
         self.offset_conflict = False
         self._pause_scheduled = False
         self.printer.register_event_handler(
@@ -247,6 +248,12 @@ class NozzleForceMonitor:
 
     def _begin_print(self):
         # A new file starts here, not a resume of the same paused file.
+        if self._z_cleanup_needed:
+            self.offset_conflict = True
+            self.gcode.respond_info(
+                "Nozzle monitor: previous Z correction not cleaned; "
+                "automatic Z changes blocked"
+            )
         self._job_active = True
         self.decision.reset()
         self.distance.reset()
@@ -295,7 +302,7 @@ class NozzleForceMonitor:
         try:
             self.gcode.run_script(
                 f"SET_GCODE_OFFSET Z_ADJUST="
-                f"{-self.decision.auto_z_total:.5f} MOVE=0"
+                f"{-self._cleanup_total:.5f} MOVE=0"
             )
         except Exception:
             logging.getLogger(__name__).exception(
@@ -305,6 +312,7 @@ class NozzleForceMonitor:
         self._z_cleanup_needed = False
         self._z_expected = None
         self.decision.auto_z_total = 0.0
+        self._cleanup_total = 0.0
         self.offset_conflict = False
 
     def _is_printing(self, eventtime):
@@ -550,6 +558,7 @@ class NozzleForceMonitor:
             self._z_expected = current_offset + self.z_step
             self._z_cleanup_needed = True
             self.decision.applied_adjust(distance)
+            self._cleanup_total = self.decision.auto_z_total
             self.detector.reset_detection(clear_history=True)
             self.gcode.respond_info(
                 f"Nozzle monitor: Z offset +{self.z_step:.3f}mm, "
