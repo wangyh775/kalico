@@ -6117,8 +6117,8 @@ Test in `log` mode before enabling any automatic actions.
 #recovery_fraction: 0.3
 #max_pulse_s: 4.0
 #min_event_interval: 1.0
-#min_xy_velocity: 5.0
-#min_e_velocity: 0.1
+#min_xy_velocity: 1.0
+#min_e_velocity: 0.03
 #speed_tolerance: 0.35
 #   Positive commanded XY/E velocities and similar operating conditions
 #   are required to confirm a rebound event.
