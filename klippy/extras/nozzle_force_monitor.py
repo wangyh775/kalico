@@ -581,8 +581,12 @@ class NozzleForceMonitor:
             self._pause_scheduled = False
             self._reset_samples()
             self.decision.votes.clear()
-            if self.decision.state == "PAUSE_PENDING":
+            if self.decision.state in (
+                "PAUSED", "PAUSE_PENDING", "ADJUST_PENDING", "VERIFYING"
+            ):
                 self.decision.state = "MONITORING"
+                self.decision.pending_since = None
+                self.decision.verify_start_distance = None
         gcmd.respond_info(
             f"Nozzle monitor: enabled={self.enabled} "
             f"state={self.decision.state} "
