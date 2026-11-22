@@ -33,6 +33,10 @@ class NozzleForceMonitor:
         )
         self.filter_time = config.getfloat("filter_time", 0.05, minval=0.0)
         self.pause_delay = config.getfloat("pause_delay", 0.5, minval=0.0)
+        self.min_layer = config.getint("min_layer", 2, minval=0)
+        self.layer_grace = config.getfloat(
+            "layer_grace", 2.0, minval=0.0
+        )
 
         self.load_cell = None
         self.print_stats = None
@@ -44,6 +48,9 @@ class NozzleForceMonitor:
         self.last_trigger_delta_g = None
         self._was_printing = False
         self._last_tare = None
+        self.current_layer = None
+        self.layer_armed = False
+        self._layer_arming_time = None
         self._clear_signal()
 
         self.printer.register_event_handler(
@@ -104,21 +111,49 @@ class NozzleForceMonitor:
             and self.print_stats.get_status(eventtime)["state"] == "printing"
         )
 
+    def _layer_is_eligible(self, status):
+        info = status.get("info") or {}
+        self.current_layer = info.get("current_layer")
+        # When the slicer does not report layers, do not arm the detector.
+        # min_layer=0 explicitly opts out of this safety gate.
+        return self.min_layer == 0 or (
+            self.current_layer is not None
+            and self.current_layer >= self.min_layer
+        )
+
     def _on_force_data(self, msg):
         # Returning True keeps the shared load-cell subscription alive.
         if not self.enabled or self.triggered:
             return True
         now = self.reactor.monotonic()
-        printing = self._is_printing(now)
-        if not printing:
+        status = self.print_stats.get_status(now)
+        if status["state"] != "printing":
             self._was_printing = False
+            self.layer_armed = False
+            self._layer_arming_time = None
+            self.current_layer = (status.get("info") or {}).get(
+                "current_layer"
+            )
+            self._last_tare = None
+            self._clear_signal()
+            return True
+        if not self._layer_is_eligible(status):
+            # Ignore first-layer compression and unknown layer metadata.
+            # Clear any accumulated high-force duration and old baseline.
+            self._was_printing = False
+            self.layer_armed = False
+            self._layer_arming_time = None
             self._last_tare = None
             self._clear_signal()
             return True
         if not self._was_printing:
             self._clear_signal()
             self._last_tare = None
+            self._layer_arming_time = now + self.layer_grace
             self._was_printing = True
+        self.layer_armed = now >= self._layer_arming_time
+        if not self.layer_armed:
+            return True
 
         if not (self.load_cell.is_calibrated() and self.load_cell.is_tared()):
             self._clear_signal()
@@ -241,6 +276,8 @@ class NozzleForceMonitor:
             self.triggered = False
             self._was_printing = False
             self._last_tare = None
+            self.layer_armed = False
+            self._layer_arming_time = None
             self._clear_signal()
         gcmd.respond_info(self._status_message())
 
@@ -249,10 +286,11 @@ class NozzleForceMonitor:
     def _status_message(self):
         return (
             "Nozzle force monitor: enabled=%s triggered=%s "
-            "source=%s action=%s force=%s baseline=%s delta=%s "
-            "threshold=%.1fg errors=%d"
+            "source=%s action=%s layer=%s armed=%s "
+            "force=%s baseline=%s delta=%s threshold=%.1fg errors=%d"
             % (
                 self.enabled, self.triggered, self.source, self.action,
+                self.current_layer, self.layer_armed,
                 self.filtered_force_g, self.baseline_force_g,
                 self.delta_force_g, self.threshold_g, self.sample_errors,
             )
@@ -267,6 +305,10 @@ class NozzleForceMonitor:
             "triggered": self.triggered,
             "source": self.source,
             "action": self.action,
+            "current_layer": self.current_layer,
+            "min_layer": self.min_layer,
+            "layer_armed": self.layer_armed,
+            "layer_grace": self.layer_grace,
             "force_g": self.filtered_force_g,
             "baseline_g": self.baseline_force_g,
             "delta_g": self.delta_force_g,
