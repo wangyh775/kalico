@@ -6072,72 +6072,87 @@ data_ready_pin:
 
 ### [nozzle_force_monitor]
 
-Experimental nozzle rebound monitoring with a bounded 60-second force
-history. The module subscribes to the existing calibrated
-`[load_cell_probe]` or `[load_cell]` stream. It does **not** configure
-another ADC. A rebound pattern is not unique evidence of a clog.
+Experimental, opt-in nozzle force monitoring and bounded first-layer Z
+adjustments. This module subscribes to the existing calibrated
+`[load_cell_probe]` or `[load_cell]` force stream; it does not initialize
+another ADC. A force rebound does not uniquely prove a nozzle clog.
+Test in `log` mode before enabling any automatic actions.
 
 ```
 [nozzle_force_monitor]
 #source: load_cell_probe
 #enable: False
 #action: log
-#   "log" reports a repeated rebound anomaly; "pause" calls the existing
-#   PAUSE macro (whose Z-hop/park commands are reused).
+#   Backward-compatible fallback for normal_layer_action (log/pause).
+#first_layer_action: log
+#   log, pause, or z_adjust. Layer one is NEVER masked.
+#normal_layer_action: log
+#   log or pause. No automatic Z correction after layer one.
 #threshold_g: 500.0
-#   Directional force excursion amplitude threshold in gram-force units.
-#   Illustrative ONLY; must be calibrated for the nozzle and material.
 #polarity: negative
-#   "negative" detects sharp negative force deviations and recovery;
-#   "positive" reverses the direction if the sensor orientation differs.
-#window_s: 60.0
-#   Length of the time-based history and repeated-event voting window.
+#   Force excursion threshold, in grams, and its signed direction.
 #history_interval: 0.1
-#   Maximum temporal resolution retained in the in-memory history.
+#window_s: 60.0
 #required_events: 3
-#   Minimum confirmed rebounds at comparable velocities before alarm.
-#baseline_duration: 1.0
-#   Duration of initial normal-force baseline after eligibility.
+#   Raw history resolution, window, and legacy normal-layer vote count.
+#first_layer_distance_window: 200.0
+#first_layer_time_limit: 60.0
+#first_layer_required_events: 3
+#   Confirm at least this many recovered pulses in BOTH the last 200mm
+#   of effective commanded extrusion path and the last 60 seconds.
+#normal_layer_required_events: 3
+#   Event vote count within window_s after layer one.
+#z_adjust_step: 0.02
+#z_adjust_max_attempts: 3
+#z_adjust_max_total: 0.06
+#   Bounded, additive, positive Z-offset correction in mm.
+#z_adjust_pending_timeout: 10.0
+#   Pause if no safe non-extruding G0/G1 XY travel is reached in 10s.
+#z_verify_distance: 100.0
+#   Observe 100mm of newly commanded effective extrusion path after
+#   each confirmed adjustment. New rebounds may trigger earlier.
+#z_adjust_failure_action: pause
+#   After three successful corrections and another 3-event alarm,
+#   pause via the existing PAUSE macro (including its Z-hop).
 #recovery_fraction: 0.3
-#   A candidate pulse completes when its force deviation recovers below
-#   this fraction of the pulse detection threshold.
 #max_pulse_s: 4.0
-#   Pulses lasting longer than this are discarded; they are not rebounds.
 #min_event_interval: 1.0
-#   Minimum separation between confirmed rebound events.
 #min_xy_velocity: 5.0
 #min_e_velocity: 0.1
-#   Positive XY and filament extrusion speeds needed to count events;
-#   units are mm/s. Stationary extrusion is excluded by default.
 #speed_tolerance: 0.35
-#   Relative speed similarity tolerance for repeat-event voting.
+#   Positive commanded XY/E velocities and similar operating conditions
+#   are required to confirm a rebound event.
+#baseline_duration: 1.0
 #filter_time: 0.05
-#   Exponential force low-pass time constant in seconds; 0 disables.
 #pause_delay: 0.5
-#   Delay between requesting pause and executing the existing PAUSE macro.
-#min_layer: 2
-#   Ignore first layer. Set 0 only to intentionally disable this guard.
 #layer_grace: 2.0
-#   Wait after a layer becomes eligible before recording candidates.
+#   Post-first-layer settling interval; first layer is not masked.
 ```
 
-When `min_layer > 0`, layer metadata must be supplied by the slicer;
-otherwise detection stays disarmed. In OrcaSlicer, add
-`SET_PRINT_STATS_INFO TOTAL_LAYER=[total_layer_count]` to machine start
-G-code and `SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}` to layer
-change G-code. The force buffer records only while the job is printing,
-and the event detector runs only after the layer guard. Missing/invalid
-sensor samples reset the detector. The load-cell signal's force sign,
-magnitude, event timing, and motion dependence must be verified with
-on-machine tests. The optional pause is not a hardware emergency stop.
+The slicer must report `SET_PRINT_STATS_INFO` layer numbers. For
+OrcaSlicer, use `SET_PRINT_STATS_INFO TOTAL_LAYER=[total_layer_count]`
+in machine start G-code, and
+`SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}` in layer change
+G-code. Unknown layer metadata disarms the automatic actions.
 
-The `motion_report` status supplies requested live XY and E velocities
-(approximately every 0.25s). These are not independently measured actual
-filament flow rates; the 660Hz ADC data are only approximately synchronized
-to these speed snapshots. Fast speed changes can therefore invalidate the
-speed assumption. The supplied offline demonstration CSVs do not contain
-these velocities, so the speed-conditioned classifier cannot be validated
-against them directly.
+`[virtual_sdcard]`, `[pause_resume]`, and the `gcode_move` object
+are required for `first_layer_action: z_adjust`. A pending Z correction
+is only inserted before a non-extruding, Z-free G0/G1 XY travel via
+virtual_sdcard's ordered dispatch hook. The command is
+`M400; SET_GCODE_OFFSET Z_ADJUST=0.02 MOVE=1 MOVE_SPEED=2; M400`
+(sent as separate G-code lines); do not put it in the ADC callback.
+The monitor tracks its own additive offset and only attempts to undo
+it after the print with `MOVE=0`, if no other offset change intervened.
+Otherwise it exposes `offset_conflict` and preserves the user's offset.
+On an invalid sensor reading, the detector's current pulse is reset.
+A latched pause never auto-resumes.
+
+The effective path uses `motion_report.live_position` and requested
+XY/E velocities; it is an estimate of commanded movement, not measured
+filament flow, and not perfectly synchronized to the 660Hz ADC stream.
+The 200mm/60s/100mm/500g defaults are uncalibrated experimental values.
+A Z offset change may degrade first-layer adhesion. Hardware safety
+protections must remain enabled.
 
 ### [load_cell_probe]
 Load Cell Probe. This combines the functionality of a [probe] and a [load_cell].
