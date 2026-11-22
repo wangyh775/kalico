@@ -371,22 +371,27 @@ The following status variables are available when
 [`[nozzle_force_monitor]`](Config_Reference.md#nozzle_force_monitor)
 is configured:
 
-- `enabled`, `triggered`, `source`, `action`: control and alarm status.
-- `current_layer`, `min_layer`, `layer_armed`: slicer-layer safety gate.
-- `force_g`, `baseline_g`, `delta_g`: current filtered force,
-  reference force, and deviation in gram-force units.
+- `enabled`, `triggered`, `source`, `action`: monitoring switches
+  and original action fallback.
+- `first_layer_action`, `normal_layer_action`: per-layer actions.
+- `current_layer`, `layer_armed`: slicer layer and active state.
+- `control_state`: MONITORING, ADJUST_PENDING, VERIFYING, PAUSE_PENDING.
+- `adjust_count`, `auto_z_total`: successful automatic correction
+  count and the additive Z offset (mm).
+- `offset_conflict`, `pending_cleanup`: manual-offset conflict and
+  cleanup tracking.
+- `extrusion_distance`: accumulated effective, commanded XY distance (mm).
+- `verify_progress`, `verify_distance`: path length after last
+  correction and the verification threshold (mm).
+- `event_votes`, `last_action_reason`: current action voting state.
+- `force_g`, `baseline_g`, `delta_g`: filtered force and signed
+  deviation in grams.
 - `threshold_g`, `window_s`, `required_events`: detection settings.
-- `event_count`: total recovered rebound candidates within the 60-second
-  voting window. `matching_events`: count with comparable XY/E speeds
-  to the most recently confirmed event.
-- `recent_force`: aggregated ~1-second rows over the last 60 seconds,
-  containing `time_s`, `force_mean_g`, `force_min_g`,
-  `force_max_g`, `xy_velocity`, `e_velocity`, and `count`.
-- `recent_rebounds`: recent confirmed pulse events with amplitude,
-  duration, and the estimated commanded XY/E velocities.
-- `last_event`: most recently confirmed event, or null.
-- `trigger_count`, `sample_errors`, `last_trigger_force_g`, and
-  `last_trigger_delta_g`: monitoring diagnostics.
+- `event_count`, `matching_events`: recovered pulse statistics.
+- `recent_force`: last 60s aggregated force/time/velocity table.
+- `recent_rebounds`: recovered pulse events.
+- `last_event`, `trigger_count`, `sample_errors`,
+  `last_trigger_force_g`, `last_trigger_delta_g`: diagnostics.
 
 ## load_cell_probe
 
