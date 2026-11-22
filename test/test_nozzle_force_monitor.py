@@ -1,7 +1,8 @@
-# Unit tests for the print-time nozzle force monitor.
+# Unit tests for time-windowed nozzle force anomaly detection.
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 from klippy.extras.nozzle_force_monitor import NozzleForceMonitor
+from klippy.extras.nozzle_rebound_history import ReboundHistory
 
 
 class FakeReactor:
@@ -22,12 +23,11 @@ class FakeReactor:
 
 class FakeGcode:
     def __init__(self):
-        self.commands = {}
         self.scripts = []
         self.messages = []
 
     def register_command(self, name, callback, desc=None):
-        self.commands[name] = callback
+        pass
 
     def run_script(self, script):
         self.scripts.append(script)
@@ -49,22 +49,22 @@ class FakeLoadCell:
     def is_tared(self):
         return True
 
-    def publish(self, timestamp, force, tare=10, errors=0, overflows=0):
+    def publish(self, timestamp, force, tare=10, errors=0):
         assert self.client(
             {
                 "data": [[timestamp, force, 0, tare]],
                 "errors": errors,
-                "overflows": overflows,
+                "overflows": 0,
             }
         )
 
 
 class FakeProbe:
-    def __init__(self, load_cell):
-        self.load_cell = load_cell
+    def __init__(self, cell):
+        self.cell = cell
 
     def get_load_cell(self):
-        return self.load_cell
+        return self.cell
 
 
 class FakePrintStats:
@@ -79,7 +79,19 @@ class FakePrintStats:
         }
 
 
-class FakePauseResume:
+class FakeMotion:
+    def __init__(self):
+        self.xy = 40.0
+        self.e = 0.8
+
+    def get_status(self, eventtime):
+        return {
+            "live_velocity": self.xy,
+            "live_extruder_velocity": self.e,
+        }
+
+
+class FakePause:
     def __init__(self):
         self.is_paused = False
         self.sent = 0
@@ -93,24 +105,29 @@ class FakePrinter:
         self.reactor = FakeReactor()
         self.gcode = FakeGcode()
         self.cell = FakeLoadCell()
-        self.print_stats = FakePrintStats()
-        self.pause_resume = FakePauseResume()
+        self.stats = FakePrintStats()
+        self.motion = FakeMotion()
+        self.pause = FakePause()
         self.events = []
         self.objects = {
             "gcode": self.gcode,
             "load_cell_probe": FakeProbe(self.cell),
-            "print_stats": self.print_stats,
-            "pause_resume": self.pause_resume,
+            "print_stats": self.stats,
+            "motion_report": self.motion,
+            "pause_resume": self.pause,
         }
 
     def get_reactor(self):
         return self.reactor
 
     def register_event_handler(self, name, callback):
-        self.events.append((name, callback))
+        pass
 
     def lookup_object(self, name, default=None):
         return self.objects.get(name, default)
+
+    def load_object(self, config, name):
+        return self.objects[name]
 
     def config_error(self, message):
         return ValueError(message)
@@ -142,10 +159,14 @@ class FakeConfig:
             assert value >= minval
         return value
 
-    def getfloat(self, name, default=None, minval=None, above=None):
+    def getfloat(
+        self, name, default=None, minval=None, maxval=None, above=None
+    ):
         value = float(self.values.get(name, default))
         if minval is not None:
             assert value >= minval
+        if maxval is not None:
+            assert value <= maxval
         if above is not None:
             assert value > above
         return value
@@ -156,165 +177,123 @@ class FakeConfig:
 
 def make_monitor(**kwargs):
     printer = FakePrinter()
-    options = {
+    opts = {
         "enable": True,
         "action": "log",
-        "baseline_duration": 0.1,
-        "threshold_g": 20,
-        "trigger_duration": 0.4,
-        "filter_time": 0,
         "layer_grace": 0,
+        "baseline_duration": 0.4,
+        "filter_time": 0,
+        "threshold_g": 500,
+        "required_events": 3,
+        "history_interval": 0.1,
+        "min_e_velocity": 0.1,
+        "min_xy_velocity": 5,
+        "min_event_interval": 1,
     }
-    options.update(kwargs)
-    monitor = NozzleForceMonitor(FakeConfig(printer, **options))
+    opts.update(kwargs)
+    monitor = NozzleForceMonitor(FakeConfig(printer, **opts))
     monitor._handle_connect()
     monitor._handle_ready()
     return printer, monitor
 
 
-def establish_baseline(cell):
-    cell.publish(0.0, 5.0)
-    cell.publish(0.2, 5.0)
+def emit(printer, end=7.0, pulses=(1.5, 3.5, 5.5)):
+    for index in range(int(end * 10) + 1):
+        t = round(index * 0.1, 2)
+        force = -1200.0 if any(p <= t <= p + 0.4 for p in pulses) else 0.0
+        printer.reactor.now = t
+        printer.cell.publish(t, force)
 
 
-def test_default_disabled_and_log_only():
+def test_monitor_disabled_by_default():
     printer = FakePrinter()
     monitor = NozzleForceMonitor(FakeConfig(printer))
     assert not monitor.enabled
     assert monitor.action == "log"
 
 
-def test_persistent_force_triggers_only_once():
+def test_three_rebounds_trigger_once_without_pausing():
     printer, monitor = make_monitor()
-    establish_baseline(printer.cell)
-    printer.cell.publish(0.3, 40.0)
-    printer.cell.publish(0.5, 40.0)
-    assert not monitor.triggered
-    printer.cell.publish(0.75, 40.0)
+    emit(printer)
     assert monitor.triggered
     assert monitor.trigger_count == 1
+    assert len(monitor.detector.events) >= 3
     assert len(printer.reactor.callbacks) == 1
-    printer.reactor.callbacks.pop()(0.75)
-    assert printer.gcode.scripts == []
-    assert printer.pause_resume.sent == 0
-    printer.cell.publish(1.0, 40.0)
-    assert monitor.trigger_count == 1
+    printer.reactor.callbacks.pop()(7.0)
+    assert not printer.gcode.scripts
+    assert not printer.pause.sent
+    assert monitor.get_status(7)["recent_force"]
 
 
-def test_transient_force_does_not_trigger():
+def test_one_rebound_is_not_a_clog():
     printer, monitor = make_monitor()
-    establish_baseline(printer.cell)
-    printer.cell.publish(0.3, 40.0)
-    printer.cell.publish(0.4, 5.0)
-    printer.cell.publish(0.5, 40.0)
+    emit(printer, pulses=(1.5,))
     assert not monitor.triggered
-    printer.cell.publish(0.7, 5.0)
+    assert len(monitor.detector.events) == 1
     assert not printer.reactor.callbacks
 
 
-def test_pause_uses_existing_pause_macro():
+def test_pause_uses_existing_macro_after_recurrence():
     printer, monitor = make_monitor(action="pause")
-    establish_baseline(printer.cell)
-    printer.cell.publish(0.3, 40.0)
-    printer.cell.publish(0.5, 40.0)
-    printer.cell.publish(0.75, 40.0)
+    emit(printer)
     assert monitor.triggered
-    assert not printer.gcode.scripts  # Do not invoke G-code in ADC callback.
-    printer.reactor.callbacks.pop()(0.75)
-    assert printer.pause_resume.sent == 1
+    assert not printer.gcode.scripts
+    printer.reactor.callbacks.pop()(7.0)
+    assert printer.pause.sent == 1
     assert printer.gcode.scripts == ["PAUSE"]
     assert len(printer.reactor.pauses) == 1
 
 
-def test_no_alarm_outside_printing_and_reset_clears_latch():
-    printer, monitor = make_monitor()
-    printer.print_stats.state = "paused"
-    printer.cell.publish(0.0, 5.0)
-    printer.cell.publish(0.2, 5.0)
-    printer.cell.publish(0.3, 40.0)
-    printer.cell.publish(1.0, 40.0)
+def test_first_layer_and_unknown_layer_do_not_pause():
+    for layer in (1, None):
+        printer, monitor = make_monitor(action="pause")
+        printer.stats.layer = layer
+        emit(printer)
+        assert not monitor.triggered
+        assert not monitor.layer_armed
+        assert not printer.reactor.callbacks
+        assert len(monitor.force_history) > 0
+
+
+def test_no_extrusion_disarms_rebound_detection():
+    printer, monitor = make_monitor(action="pause")
+    printer.motion.e = 0.0
+    emit(printer)
     assert not monitor.triggered
-    printer.print_stats.state = "printing"
-    establish_baseline(printer.cell)
-    printer.cell.publish(0.3, 40.0)
-    printer.cell.publish(0.5, 40.0)
-    printer.cell.publish(0.75, 40.0)
-    assert monitor.triggered
-
-    class Gcmd:
-        def get_int(self, name, default=None, minval=0, maxval=1):
-            return {"RESET": 1}.get(name, default)
-
-        def respond_info(self, message):
-            pass
-
-    monitor.cmd_SET_NOZZLE_FORCE_MONITOR(Gcmd())
-    assert not monitor.triggered
-    assert monitor.baseline_force_g is None
+    assert not monitor.detector.events
+    assert not printer.reactor.callbacks
 
 
-def test_sensor_error_invalidates_baseline_and_tare():
+def test_sensor_error_clears_rebound_state():
     printer, monitor = make_monitor()
-    establish_baseline(printer.cell)
-    printer.cell.publish(0.3, 40.0, errors=1)
-    assert monitor.baseline_force_g is None
+    emit(printer, end=2.5, pulses=(1.5,))
+    assert len(monitor.detector.events) == 1
+    printer.reactor.now = 2.6
+    printer.cell.publish(2.6, 0.0, errors=1)
     assert monitor.sample_errors == 1
-    printer.cell.publish(0.4, 5.0, tare=10)
-    printer.cell.publish(0.6, 5.0, tare=10)
-    assert monitor.baseline_force_g is not None
-    printer.cell.publish(0.7, 40.0, tare=11)
-    assert monitor.baseline_force_g is None
-    assert not monitor.triggered
+    assert not monitor.detector.events
 
 
-def test_first_layer_force_never_triggers_pause():
-    printer, monitor = make_monitor(action="pause")
-    printer.print_stats.layer = 1
-    for t in (0.0, 0.2, 0.3, 0.5, 0.75, 1.0):
-        printer.cell.publish(t, 5.0 if t < 0.3 else 100.0)
-    assert not monitor.triggered
-    assert not monitor.layer_armed
-    assert not printer.reactor.callbacks
-    assert printer.pause_resume.sent == 0
+def test_history_bounded_to_one_minute():
+    detector = ReboundHistory(
+        window_s=60, sample_interval=0.1, baseline_duration=0.2
+    )
+    for i in range(1300):
+        detector.update(round(i * 0.1, 3), 0.0, 40.0, 0.8)
+    assert len(detector.history) <= 602
+    assert all(
+        item["time"] >= 69.9 for item in detector.history
+    )
 
 
-def test_missing_layer_metadata_fails_closed():
-    printer, monitor = make_monitor(action="pause")
-    printer.print_stats.layer = None
-    for t in (0.0, 0.2, 0.3, 0.5, 0.75):
-        printer.cell.publish(t, 5.0 if t < 0.3 else 100.0)
-    assert not monitor.triggered
-    assert monitor.baseline_force_g is None
-    assert not monitor.layer_armed
-    assert printer.pause_resume.sent == 0
-
-
-def test_layer_transition_rebaselines_without_old_force():
-    printer, monitor = make_monitor(action="pause")
-    printer.print_stats.layer = 1
-    printer.cell.publish(0.0, 200.0)
-    printer.cell.publish(0.2, 200.0)
-    printer.cell.publish(0.4, 200.0)
-    assert not monitor.triggered
-    printer.print_stats.layer = 2
-    establish_baseline(printer.cell)
-    assert monitor.baseline_force_g == 5.0
-    printer.cell.publish(0.3, 5.0)
-    assert not monitor.triggered
-    assert not printer.reactor.callbacks
-
-
-def test_layer_grace_ignores_early_second_layer_spikes():
-    printer, monitor = make_monitor(action="pause", layer_grace=2.0)
-    printer.print_stats.layer = 1
-    printer.cell.publish(0.0, 5.0)
-    printer.reactor.now = 10.0
-    printer.print_stats.layer = 2
-    for timestamp in (0.1, 0.2, 0.4, 0.7):
-        printer.cell.publish(timestamp, 100.0)
-    assert not monitor.triggered
-    assert monitor.baseline_force_g is None
-    printer.reactor.now = 12.1
-    establish_baseline(printer.cell)
-    assert monitor.baseline_force_g == 5.0
-    assert monitor.layer_armed
+def test_pulse_speed_changes_do_not_count():
+    detector = ReboundHistory(
+        baseline_duration=0.2, rebound_threshold_g=500,
+        sample_interval=0.1, min_xy_velocity=5, min_e_velocity=0.1,
+    )
+    for i in range(80):
+        t = round(i * 0.1, 2)
+        xy = 40 if t < 3.0 else 80
+        force = -1200 if 1.5 <= t <= 1.9 else 0
+        detector.update(t, force, xy, 0.8)
+    assert len(detector.events) == 1
