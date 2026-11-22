@@ -84,10 +84,10 @@ class NozzleForceMonitor:
             "min_event_interval", 1.0, minval=0.1
         )
         self.min_xy_velocity = config.getfloat(
-            "min_xy_velocity", 5.0, minval=0.0
+            "min_xy_velocity", 1.0, minval=0.0
         )
         self.min_e_velocity = config.getfloat(
-            "min_e_velocity", 0.1, minval=0.0
+            "min_e_velocity", 0.03, minval=0.0
         )
         self.speed_tolerance = config.getfloat(
             "speed_tolerance", 0.35, minval=0.0, maxval=1.0
