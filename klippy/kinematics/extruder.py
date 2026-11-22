@@ -23,9 +23,8 @@ class ExtruderStepper:
             above=0.0,
             maxval=get_danger_options().override_pressure_advance_smooth_time_max,
         )
-        self.per_move_pressure_advance = config.getboolean(
-            "per_move_pressure_advance", False
-        )
+        config.getboolean("per_move_pressure_advance", False)
+        config.deprecate("per_move_pressure_advance")
         # Setup stepper
         self.stepper = stepper.PrinterStepper(config)
         ffi_main, ffi_lib = chelper.get_ffi()
@@ -86,9 +85,11 @@ class ExtruderStepper:
     def sync_to_extruder(self, extruder_name):
         toolhead = self.printer.lookup_object("toolhead")
         toolhead.flush_step_generation()
+        motion_queuing = self.printer.lookup_object("motion_queuing")
         if not extruder_name:
             self.stepper.set_trapq(None)
             self.motion_queue = None
+            motion_queuing.check_step_generation_scan_windows()
             return
         extruder = self.printer.lookup_object(extruder_name, None)
         if extruder is None or not isinstance(extruder, PrinterExtruder):
@@ -98,6 +99,7 @@ class ExtruderStepper:
         self.stepper.set_position([extruder.last_position, 0.0, 0.0])
         self.stepper.set_trapq(extruder.get_trapq())
         self.motion_queue = extruder_name
+        motion_queuing.check_step_generation_scan_windows()
 
     def set_rotation_distance(self, rotation_dist):
         self.stepper.set_rotation_distance(rotation_dist)
@@ -366,13 +368,9 @@ class PrinterExtruder:
         accel = move.accel * axis_r
         start_v = move.start_v * axis_r
         cruise_v = move.cruise_v * axis_r
-        pressure_advance = 0.0
-        use_pa_from_trapq = 0.0
-        if self.extruder_stepper:
-            if self.extruder_stepper.per_move_pressure_advance:
-                use_pa_from_trapq = 1.0
-            if axis_r > 0.0 and (move.axes_d[0] or move.axes_d[1]):
-                pressure_advance = self.extruder_stepper.pressure_advance
+        can_pressure_advance = 0.0
+        if axis_r > 0.0 and (move.axes_d[0] or move.axes_d[1]):
+            can_pressure_advance = 1.0
         # Queue movement (x is extruder movement, y is pressure advance flag)
         self.trapq_append(
             self.trapq,
@@ -384,8 +382,8 @@ class PrinterExtruder:
             0.0,
             0.0,
             1.0,
-            pressure_advance,
-            use_pa_from_trapq,
+            can_pressure_advance,
+            0.0,
             start_v,
             cruise_v,
             accel,
@@ -412,8 +410,10 @@ class PrinterExtruder:
                 raise gcmd.error("Extruder not configured")
         else:
             extruder = self.printer.lookup_object("toolhead").get_extruder()
+        heater = extruder.get_heater()
+        heater.check_not_calibrating()
         pheaters = self.printer.lookup_object("heaters")
-        pheaters.set_temperature(extruder.get_heater(), temp, wait)
+        pheaters.set_temperature(heater, temp, wait, gcmd)
 
     def cmd_M109(self, gcmd):
         # Set Extruder Temperature and Wait
