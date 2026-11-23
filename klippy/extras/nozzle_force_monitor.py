@@ -606,7 +606,7 @@ class NozzleForceMonitor:
         distance = self.distance.distance
 
         def committed():
-            self._commit_z_adjust(token, current_offset, distance)
+            return self._commit_z_adjust(token, current_offset, distance)
 
         return "M400", committed
 
