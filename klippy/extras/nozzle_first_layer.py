@@ -9,7 +9,9 @@ class ExtrusionDistance:
     """Approximate commanded XY distance while material is being extruded."""
 
     def __init__(
-        self, min_xy_velocity=5.0, min_e_velocity=0.1,
+        self,
+        min_xy_velocity=5.0,
+        min_e_velocity=0.1,
         speed_tolerance=0.35,
     ):
         self.min_xy_velocity = min_xy_velocity
@@ -53,11 +55,10 @@ class ExtrusionDistance:
             or min(e_velocity, last_ev) < self.min_e_velocity
         ):
             return self.distance
-        if (
-            abs(xy_velocity - last_xy)
-            > max(3.0, self.speed_tolerance * max(xy_velocity, last_xy))
-            or abs(e_velocity - last_ev)
-            > max(0.05, self.speed_tolerance * max(e_velocity, last_ev))
+        if abs(xy_velocity - last_xy) > max(
+            3.0, self.speed_tolerance * max(xy_velocity, last_xy)
+        ) or abs(e_velocity - last_ev) > max(
+            0.05, self.speed_tolerance * max(e_velocity, last_ev)
         ):
             return self.distance
         delta_xy = math.hypot(x - last_x, y - last_y)
@@ -71,11 +72,17 @@ class LayerDecision:
     """Vote on recovered force pulses, then request bounded actions."""
 
     def __init__(
-        self, first_window_mm=200.0, first_window_s=60.0,
-        first_required_events=3, normal_window_s=60.0,
-        normal_required_events=3, max_attempts=3,
-        adjust_step=0.02, max_total=0.06,
-        verify_distance=100.0, speed_tolerance=0.35,
+        self,
+        first_window_mm=200.0,
+        first_window_s=60.0,
+        first_required_events=3,
+        normal_window_s=60.0,
+        normal_required_events=3,
+        max_attempts=3,
+        adjust_step=0.02,
+        max_total=0.06,
+        verify_distance=100.0,
+        speed_tolerance=0.35,
     ):
         self.first_window_mm = first_window_mm
         self.first_window_s = first_window_s
@@ -105,8 +112,10 @@ class LayerDecision:
 
     def change_layer(self, layer):
         phase = (
-            "first" if layer == 1
-            else "normal" if layer is not None and layer > 1
+            "first"
+            if layer == 1
+            else "normal"
+            if layer is not None and layer > 1
             else "unknown"
         )
         if phase != self.phase:
@@ -127,22 +136,20 @@ class LayerDecision:
                 floor,
                 max(abs(a[key]), abs(b[key])) * self.speed_tolerance,
             )
-            for key, floor in (
-                ("xy_velocity", 3.0), ("e_velocity", 0.05)
-            )
+            for key, floor in (("xy_velocity", 3.0), ("e_velocity", 0.05))
         )
 
     def _prune(self, timestamp, distance):
         limit_time = (
-            self.first_window_s if self.phase == "first"
+            self.first_window_s
+            if self.phase == "first"
             else self.normal_window_s
         )
         while self.votes and (
             timestamp - self.votes[0]["time"] > limit_time
             or (
                 self.phase == "first"
-                and distance - self.votes[0]["distance"]
-                > self.first_window_mm
+                and distance - self.votes[0]["distance"] > self.first_window_mm
             )
         ):
             self.votes.popleft()
@@ -150,9 +157,7 @@ class LayerDecision:
     def on_progress(self, distance):
         if self.state != "VERIFYING" or self.verify_start_distance is None:
             return
-        self.verify_progress = max(
-            0.0, distance - self.verify_start_distance
-        )
+        self.verify_progress = max(0.0, distance - self.verify_start_distance)
         if self.verify_progress >= self.verify_distance:
             self.state = "MONITORING"
             self.last_verification = "passed"
@@ -160,11 +165,10 @@ class LayerDecision:
             self.generation += 1
             self.verify_start_distance = None
 
-    def on_rebound(
-        self, event, distance, first_action, normal_action, now
-    ):
+    def on_rebound(self, event, distance, first_action, normal_action, now):
         if self.phase == "unknown" or self.state not in (
-            "MONITORING", "VERIFYING"
+            "MONITORING",
+            "VERIFYING",
         ):
             return None
         timestamp = event["time"]
@@ -179,7 +183,8 @@ class LayerDecision:
             if prior["generation"] == self.generation
         )
         required = (
-            self.first_required_events if self.phase == "first"
+            self.first_required_events
+            if self.phase == "first"
             else self.normal_required_events
         )
         if count < required:
@@ -197,9 +202,7 @@ class LayerDecision:
             action = "adjust" if can_adjust else "pause"
         else:
             action = "pause" if first_action == "pause" else "log"
-        self.last_reason = (
-            f"{count} comparable rebounds on {self.phase} layer"
-        )
+        self.last_reason = f"{count} comparable rebounds on {self.phase} layer"
         if action == "adjust":
             self.state = "ADJUST_PENDING"
             self.pending_since = now
@@ -211,9 +214,7 @@ class LayerDecision:
         if self.state != "ADJUST_PENDING":
             return False
         self.adjust_count += 1
-        self.auto_z_total = round(
-            self.auto_z_total + self.adjust_step, 6
-        )
+        self.auto_z_total = round(self.auto_z_total + self.adjust_step, 6)
         self.state = "VERIFYING"
         self.verify_start_distance = distance
         self.verify_progress = 0.0

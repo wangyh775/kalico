@@ -27,23 +27,21 @@ class NozzleForceMonitor:
             "action", {"log": "log", "pause": "pause"}, default="log"
         )
         self.first_action = config.getchoice(
-            "first_layer_action", {
-                "log": "log", "pause": "pause", "z_adjust": "z_adjust"
-            }, default="log",
+            "first_layer_action",
+            {"log": "log", "pause": "pause", "z_adjust": "z_adjust"},
+            default="log",
         )
         self.normal_action = config.getchoice(
-            "normal_layer_action", {
-                "log": "log", "pause": "pause"
-            }, default=self.action,
+            "normal_layer_action",
+            {"log": "log", "pause": "pause"},
+            default=self.action,
         )
         self.threshold_g = config.getfloat("threshold_g", 500.0, above=0.0)
         self.window_s = config.getfloat("window_s", 60.0, minval=5.0)
         self.history_interval = config.getfloat(
             "history_interval", 0.1, minval=0.05
         )
-        self.required_events = config.getint(
-            "required_events", 3, minval=2
-        )
+        self.required_events = config.getint("required_events", 3, minval=2)
         self.first_distance_window = config.getfloat(
             "first_layer_distance_window", 200.0, above=0.0
         )
@@ -56,9 +54,7 @@ class NozzleForceMonitor:
         self.normal_required_events = config.getint(
             "normal_layer_required_events", self.required_events, minval=2
         )
-        self.z_step = config.getfloat(
-            "z_adjust_step", 0.02, above=0.0
-        )
+        self.z_step = config.getfloat("z_adjust_step", 0.02, above=0.0)
         self.z_max_total = config.getfloat(
             "z_adjust_max_total", 0.06, above=0.0
         )
@@ -77,9 +73,7 @@ class NozzleForceMonitor:
         self.recovery_fraction = config.getfloat(
             "recovery_fraction", 0.3, minval=0.05, maxval=0.95
         )
-        self.max_pulse_s = config.getfloat(
-            "max_pulse_s", 4.0, minval=0.2
-        )
+        self.max_pulse_s = config.getfloat("max_pulse_s", 4.0, minval=0.2)
         self.min_event_interval = config.getfloat(
             "min_event_interval", 1.0, minval=0.1
         )
@@ -93,25 +87,18 @@ class NozzleForceMonitor:
             "speed_tolerance", 0.35, minval=0.0, maxval=1.0
         )
         self.polarity = config.getchoice(
-            "polarity", {"negative": "negative", "positive": "positive"},
+            "polarity",
+            {"negative": "negative", "positive": "positive"},
             default="negative",
         )
         self.baseline_duration = config.getfloat(
             "baseline_duration", 1.0, minval=0.1
         )
-        self.filter_time = config.getfloat(
-            "filter_time", 0.05, minval=0.0
-        )
-        self.pause_delay = config.getfloat(
-            "pause_delay", 0.5, minval=0.0
-        )
+        self.filter_time = config.getfloat("filter_time", 0.05, minval=0.0)
+        self.pause_delay = config.getfloat("pause_delay", 0.5, minval=0.0)
         # Accept older configs, but no longer suppress layer one.
-        self.legacy_min_layer = config.getint(
-            "min_layer", 1, minval=0
-        )
-        self.layer_grace = config.getfloat(
-            "layer_grace", 2.0, minval=0.0
-        )
+        self.legacy_min_layer = config.getint("min_layer", 1, minval=0)
+        self.layer_grace = config.getfloat("layer_grace", 2.0, minval=0.0)
         self.detector = ReboundHistory(
             window_s=self.window_s,
             sample_interval=self.history_interval,
@@ -202,21 +189,16 @@ class NozzleForceMonitor:
                 f"Nozzle monitor source '{self.source}' not found"
             )
         self.load_cell = (
-            source.get_load_cell() if self.source == "load_cell_probe"
+            source.get_load_cell()
+            if self.source == "load_cell_probe"
             else source
         )
         self.print_stats = self.printer.lookup_object("print_stats", None)
-        self.motion_report = self.printer.lookup_object(
-            "motion_report", None
-        )
-        self.virtual_sdcard = self.printer.lookup_object(
-            "virtual_sdcard", None
-        )
+        self.motion_report = self.printer.lookup_object("motion_report", None)
+        self.virtual_sdcard = self.printer.lookup_object("virtual_sdcard", None)
         self.gcode_move = self.printer.lookup_object("gcode_move", None)
         self.toolhead = self.printer.lookup_object("toolhead", None)
-        self.pause_resume = self.printer.lookup_object(
-            "pause_resume", None
-        )
+        self.pause_resume = self.printer.lookup_object("pause_resume", None)
         if self.print_stats is None or self.motion_report is None:
             raise self.printer.config_error(
                 "Nozzle monitor requires print_stats and motion_report"
@@ -280,9 +262,9 @@ class NozzleForceMonitor:
             self.reactor.register_callback(self._cleanup_offset)
 
     def _read_z_offset(self):
-        return self.gcode_move.get_status(
-            self.reactor.monotonic()
-        )["homing_origin"].z
+        return self.gcode_move.get_status(self.reactor.monotonic())[
+            "homing_origin"
+        ].z
 
     def _cleanup_offset(self, eventtime):
         if self._printing or self._is_printing(eventtime):
@@ -301,8 +283,7 @@ class NozzleForceMonitor:
             return
         try:
             self.gcode.run_script(
-                f"SET_GCODE_OFFSET Z_ADJUST="
-                f"{-self._cleanup_total:.5f} MOVE=0"
+                f"SET_GCODE_OFFSET Z_ADJUST={-self._cleanup_total:.5f} MOVE=0"
             )
         except Exception:
             logging.getLogger(__name__).exception(
@@ -332,9 +313,7 @@ class NozzleForceMonitor:
         if not self._job_active:
             self._begin_print()
         self._printing = True
-        self.current_layer = (status.get("info") or {}).get(
-            "current_layer"
-        )
+        self.current_layer = (status.get("info") or {}).get("current_layer")
         if self.current_layer != self._last_layer:
             self._last_layer = self.current_layer
             self.decision.change_layer(self.current_layer)
@@ -354,9 +333,7 @@ class NozzleForceMonitor:
             now, motion.get("live_position"), xy_velocity, e_velocity
         )
         self.decision.on_progress(path_distance)
-        if self.decision.pending_expired(
-            now, self.z_pending_timeout
-        ):
+        if self.decision.pending_expired(now, self.z_pending_timeout):
             self._request_pause("Z_ADJUST_TIMEOUT")
         if not (self.load_cell.is_calibrated() and self.load_cell.is_tared()):
             self._reset_samples()
@@ -374,32 +351,40 @@ class NozzleForceMonitor:
                 continue
             timestamp, force_g, _, tare_counts = sample[:4]
             if (
-                force_g is None or not math.isfinite(force_g)
+                force_g is None
+                or not math.isfinite(force_g)
                 or not math.isfinite(timestamp)
             ):
                 self.sample_errors += 1
                 self._reset_samples()
                 continue
-            if (
-                self._last_tare is not None
-                and tare_counts != self._last_tare
-            ):
+            if self._last_tare is not None and tare_counts != self._last_tare:
                 self._reset_samples()
                 self.decision.votes.clear()
             self._last_tare = tare_counts
             self._process_sample(
-                timestamp, force_g, xy_velocity, e_velocity,
-                path_distance, now,
+                timestamp,
+                force_g,
+                xy_velocity,
+                e_velocity,
+                path_distance,
+                now,
             )
         return True
 
     def _process_sample(
-        self, timestamp, force_g, xy_velocity, e_velocity,
-        path_distance, now,
+        self,
+        timestamp,
+        force_g,
+        xy_velocity,
+        e_velocity,
+        path_distance,
+        now,
     ):
         previous = self._last_sample_time
         if (
-            previous is None or timestamp <= previous
+            previous is None
+            or timestamp <= previous
             or timestamp - previous > 0.25
         ):
             self.filtered_force_g = force_g
@@ -409,16 +394,14 @@ class NozzleForceMonitor:
             dt = timestamp - previous
             alpha = (
                 1.0 - math.exp(-dt / self.filter_time)
-                if self.filter_time else 1.0
+                if self.filter_time
+                else 1.0
             )
-            self.filtered_force_g += alpha * (
-                force_g - self.filtered_force_g
-            )
+            self.filtered_force_g += alpha * (force_g - self.filtered_force_g)
         self._last_sample_time = timestamp
         if (
             self._last_history_time is None
-            or timestamp - self._last_history_time
-            >= self.history_interval
+            or timestamp - self._last_history_time >= self.history_interval
         ):
             self._last_history_time = timestamp
             self.force_history.append(
@@ -426,8 +409,7 @@ class NozzleForceMonitor:
             )
             while (
                 self.force_history
-                and self.force_history[0][0]
-                < timestamp - self.window_s
+                and self.force_history[0][0] < timestamp - self.window_s
             ):
                 self.force_history.popleft()
         if not self.layer_armed or self.triggered:
@@ -439,8 +421,11 @@ class NozzleForceMonitor:
             return
         self.last_event = dict(self.detector.events[-1])
         action = self.decision.on_rebound(
-            self.last_event, path_distance, self.first_action,
-            self.normal_action, now,
+            self.last_event,
+            path_distance,
+            self.first_action,
+            self.normal_action,
+            now,
         )
         if action == "adjust":
             if self.offset_conflict or (
@@ -469,7 +454,8 @@ class NozzleForceMonitor:
         self.last_trigger_delta_g = (
             self.filtered_force_g - self.detector.baseline_g
             if self.filtered_force_g is not None
-            and self.detector.baseline_g is not None else None
+            and self.detector.baseline_g is not None
+            else None
         )
         self.reactor.register_callback(self._trigger_event)
 
@@ -492,9 +478,7 @@ class NozzleForceMonitor:
             return
         try:
             self.pause_resume.send_pause_command()
-            self.reactor.pause(
-                self.reactor.monotonic() + self.pause_delay
-            )
+            self.reactor.pause(self.reactor.monotonic() + self.pause_delay)
             self.gcode.run_script("PAUSE")
             self.decision.state = "PAUSED"
         except Exception:
@@ -532,19 +516,17 @@ class NozzleForceMonitor:
             self._request_pause("Z_OFFSET_CONFLICT")
             return None
         current_offset = self._read_z_offset()
-        if self._z_expected is not None and abs(
-            self._z_expected - current_offset
-        ) > 1e-5:
+        if (
+            self._z_expected is not None
+            and abs(self._z_expected - current_offset) > 1e-5
+        ):
             self.offset_conflict = True
             self._request_pause("Z_OFFSET_CONFLICT")
             return None
         homed = self.toolhead.get_status(now)["homed_axes"]
         position = self.toolhead.get_position()
         axis_max = self.toolhead.get_status(now)["axis_maximum"]
-        if (
-            "xyz" not in homed
-            or position[2] + self.z_step > axis_max.z - 0.01
-        ):
+        if "xyz" not in homed or position[2] + self.z_step > axis_max.z - 0.01:
             self._request_pause("Z_ADJUST_UNSAFE_POSITION")
             return None
         # Preserve external/manual offset; only add our tracked delta.
@@ -582,7 +564,10 @@ class NozzleForceMonitor:
             self._reset_samples()
             self.decision.votes.clear()
             if self.decision.state in (
-                "PAUSED", "PAUSE_PENDING", "ADJUST_PENDING", "VERIFYING"
+                "PAUSED",
+                "PAUSE_PENDING",
+                "ADJUST_PENDING",
+                "VERIFYING",
             ):
                 self.decision.state = "MONITORING"
                 self.decision.pending_since = None
@@ -613,9 +598,12 @@ class NozzleForceMonitor:
             sec = int(timestamp)
             if sec not in buckets:
                 buckets[sec] = {
-                    "time_s": sec, "force_mean_g": 0.0,
-                    "force_min_g": force, "force_max_g": force,
-                    "xy_velocity": 0.0, "e_velocity": 0.0,
+                    "time_s": sec,
+                    "force_mean_g": 0.0,
+                    "force_min_g": force,
+                    "force_max_g": force,
+                    "xy_velocity": 0.0,
+                    "e_velocity": 0.0,
                     "count": 0,
                 }
             row = buckets[sec]
@@ -657,7 +645,8 @@ class NozzleForceMonitor:
             "delta_g": (
                 self.filtered_force_g - self.detector.baseline_g
                 if self.detector.baseline_g is not None
-                and self.filtered_force_g is not None else None
+                and self.filtered_force_g is not None
+                else None
             ),
             "threshold_g": self.threshold_g,
             "window_s": self.window_s,

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Scan SHZK Modbus registers to find actual temperature data."""
+
 import struct
 import time
 
@@ -15,11 +16,13 @@ def modbus_crc(data: bytes) -> bytes:
                 crc = (crc >> 1) ^ 0xA001
             else:
                 crc >>= 1
-    return struct.pack('<H', crc)
+    return struct.pack("<H", crc)
+
 
 def build_read_frame(slave_addr, func_code, start_reg, num_regs):
-    payload = struct.pack('>BBHH', slave_addr, func_code, start_reg, num_regs)
+    payload = struct.pack(">BBHH", slave_addr, func_code, start_reg, num_regs)
     return payload + modbus_crc(payload)
+
 
 def read_regs(ser, slave, func, start, count):
     frame = build_read_frame(slave, func, start, count)
@@ -33,12 +36,15 @@ def read_regs(ser, slave, func, start, count):
         num_regs = data_bytes // 2
         vals = []
         for i in range(num_regs):
-            raw = struct.unpack('>H', resp[3 + i*2 : 5 + i*2])[0]
+            raw = struct.unpack(">H", resp[3 + i * 2 : 5 + i * 2])[0]
             vals.append(raw)
         return vals
     return None
 
-ser = serial.Serial('/dev/ttyUSB0', 9600, bytesize=8, parity='N', stopbits=1, timeout=0.5)
+
+ser = serial.Serial(
+    "/dev/ttyUSB0", 9600, bytesize=8, parity="N", stopbits=1, timeout=0.5
+)
 time.sleep(0.1)
 
 # Scan holding registers (0x03) from 0 to 100 in chunks of 10
@@ -49,11 +55,13 @@ for start in range(0, 100, 10):
         # Show non-30000 values prominently
         interesting = [(i, v) for i, v in enumerate(vals) if v != 30000]
         if interesting:
-            print(f"  Reg[{start}-{start+9}]: {vals}  ** INTERESTING: {interesting} **")
+            print(
+                f"  Reg[{start}-{start + 9}]: {vals}  ** INTERESTING: {interesting} **"
+            )
         else:
-            print(f"  Reg[{start}-{start+9}]: {vals}")
+            print(f"  Reg[{start}-{start + 9}]: {vals}")
     else:
-        print(f"  Reg[{start}-{start+9}]: no response")
+        print(f"  Reg[{start}-{start + 9}]: no response")
 
 # Also try input registers (0x04)
 print("\n=== Scanning Input Registers (0x04) ===")
@@ -62,11 +70,13 @@ for start in range(0, 100, 10):
     if vals:
         interesting = [(i, v) for i, v in enumerate(vals) if v != 0]
         if interesting:
-            print(f"  Reg[{start}-{start+9}]: {vals}  ** INTERESTING: {interesting} **")
+            print(
+                f"  Reg[{start}-{start + 9}]: {vals}  ** INTERESTING: {interesting} **"
+            )
         else:
-            print(f"  Reg[{start}-{start+9}]: all zero")
+            print(f"  Reg[{start}-{start + 9}]: all zero")
     else:
-        print(f"  Reg[{start}-{start+9}]: no response")
+        print(f"  Reg[{start}-{start + 9}]: no response")
 
 # Try reading just register 0 with different function codes
 print("\n=== Trying different slave addresses (func 0x03, reg 0, count 1) ===")
@@ -88,10 +98,10 @@ time.sleep(0.1)
 resp = ser.read(256)
 print(f"  Hex: {resp.hex() if resp else 'none'}")
 if resp:
-    val = struct.unpack('>H', resp[3:5])[0]
+    val = struct.unpack(">H", resp[3:5])[0]
     print(f"  Value: {val} (0x{val:04X})")
     # Try interpreting as signed
-    signed = struct.unpack('>h', resp[3:5])[0]
+    signed = struct.unpack(">h", resp[3:5])[0]
     print(f"  Signed: {signed}")
     # Try as 0.1C
     print(f"  As 0.1C: {signed / 10.0}")

@@ -67,12 +67,9 @@ class ReboundHistory:
     def _similar(self, xy1, e1, xy2, e2):
         if not (self._eligible(xy1, e1) and self._eligible(xy2, e2)):
             return False
-        return (
-            abs(xy1 - xy2)
-            <= max(3.0, max(xy1, xy2) * self.speed_tolerance)
-            and abs(e1 - e2)
-            <= max(0.05, max(e1, e2) * self.speed_tolerance)
-        )
+        return abs(xy1 - xy2) <= max(
+            3.0, max(xy1, xy2) * self.speed_tolerance
+        ) and abs(e1 - e2) <= max(0.05, max(e1, e2) * self.speed_tolerance)
 
     def _prune(self, timestamp):
         limit = timestamp - self.window_s
@@ -87,20 +84,15 @@ class ReboundHistory:
         The input should be an already filtered force sample. The motion
         velocities are the estimated live *commanded* XY/E velocities.
         """
-        if not (
-            math.isfinite(timestamp)
-            and math.isfinite(force_g)
-        ):
+        if not (math.isfinite(timestamp) and math.isfinite(force_g)):
             return None
         if (
             self.last_time is not None
             and timestamp - self.last_time < self.sample_interval
         ):
             return None
-        if (
-            self.last_time is not None
-            and (timestamp <= self.last_time
-                 or timestamp - self.last_time > 0.75)
+        if self.last_time is not None and (
+            timestamp <= self.last_time or timestamp - self.last_time > 0.75
         ):
             self.reset_detection()
         prev_time = self.last_time
@@ -150,7 +142,10 @@ class ReboundHistory:
                 self.baseline_g = None
                 self._baseline_time = None
                 return None
-            if signed_delta <= self.rebound_threshold_g * self.recovery_fraction:
+            if (
+                signed_delta
+                <= self.rebound_threshold_g * self.recovery_fraction
+            ):
                 self._pulse = None
                 if pulse_duration < self.sample_interval:
                     return None
@@ -171,8 +166,10 @@ class ReboundHistory:
                 self._last_event_time = timestamp
                 self.matching_count = sum(
                     self._similar(
-                        event["xy_velocity"], event["e_velocity"],
-                        other["xy_velocity"], other["e_velocity"],
+                        event["xy_velocity"],
+                        event["e_velocity"],
+                        other["xy_velocity"],
+                        other["e_velocity"],
                     )
                     for other in self.events
                 )
@@ -215,21 +212,15 @@ class ReboundHistory:
                     "_n": 0,
                 }
             group["mean_force_g"] += record["force_g"]
-            group["min_force_g"] = min(
-                group["min_force_g"], record["force_g"]
-            )
-            group["max_force_g"] = max(
-                group["max_force_g"], record["force_g"]
-            )
+            group["min_force_g"] = min(group["min_force_g"], record["force_g"])
+            group["max_force_g"] = max(group["max_force_g"], record["force_g"])
             group["xy_velocity_mm_s"] += record["xy_velocity"]
             group["e_velocity_mm_s"] += record["e_velocity"]
             group["_n"] += 1
         result = []
         for group in groups.values():
             n = group.pop("_n")
-            for key in (
-                "mean_force_g", "xy_velocity_mm_s", "e_velocity_mm_s"
-            ):
+            for key in ("mean_force_g", "xy_velocity_mm_s", "e_velocity_mm_s"):
                 group[key] = round(group[key] / n, 3)
             result.append(group)
         return result

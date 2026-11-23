@@ -57,11 +57,13 @@ class FakeLoadCell:
         return True
 
     def publish(self, timestamp, force, tare=10, errors=0):
-        assert self.client({
-            "data": [[timestamp, force, 0, tare]],
-            "errors": errors,
-            "overflows": 0,
-        })
+        assert self.client(
+            {
+                "data": [[timestamp, force, 0, tare]],
+                "errors": errors,
+                "overflows": 0,
+            }
+        )
 
 
 class FakeProbe:
@@ -129,9 +131,7 @@ class FakeGcodeMove:
         self.offset = 0.0
 
     def get_status(self, eventtime):
-        return {
-            "homing_origin": SimpleNamespace(z=self.offset)
-        }
+        return {"homing_origin": SimpleNamespace(z=self.offset)}
 
 
 class FakeToolhead:
@@ -212,7 +212,12 @@ class FakeConfig:
         return value
 
     def getfloat(
-        self, name, default=None, minval=None, maxval=None, above=None,
+        self,
+        name,
+        default=None,
+        minval=None,
+        maxval=None,
+        above=None,
     ):
         value = float(self.values.get(name, default))
         if minval is not None:
@@ -251,20 +256,14 @@ def make_monitor(**kwargs):
 
 
 def emit(printer, start=0.0, end=7.0, pulses=(1.5, 3.5, 5.5)):
-    for index in range(
-        int(start * 10), int(end * 10) + 1
-    ):
+    for index in range(int(start * 10), int(end * 10) + 1):
         t = round(index * 0.1, 2)
         printer.motion.position = SimpleNamespace(
             x=printer.motion.xy * t,
             y=0.0,
             e=printer.motion.e * t,
         )
-        force = (
-            -1200.0
-            if any(p <= t <= p + 0.4 for p in pulses)
-            else 0.0
-        )
+        force = -1200.0 if any(p <= t <= p + 0.4 for p in pulses) else 0.0
         printer.reactor.now = t
         printer.cell.publish(t, force)
 
@@ -303,20 +302,15 @@ def test_three_rebounds_normal_layer_pause_once():
 
 def test_first_layer_adjust_queued_at_travel_boundary():
     printer, monitor = make_monitor(
-        first_layer_action="z_adjust", z_verify_distance=100,
+        first_layer_action="z_adjust",
+        z_verify_distance=100,
     )
     printer.stats.layer = 1
     emit(printer)
     assert monitor.decision.state == "ADJUST_PENDING"
-    assert not printer.sd.dispatch(
-        printer.gcode, "G1 X100 Y100 E3 F1800"
-    )
-    assert not printer.sd.dispatch(
-        printer.gcode, "G1 X100 Y100 Z0.2"
-    )
-    assert printer.sd.dispatch(
-        printer.gcode, "G0 X110 Y110 F3000"
-    )
+    assert not printer.sd.dispatch(printer.gcode, "G1 X100 Y100 E3 F1800")
+    assert not printer.sd.dispatch(printer.gcode, "G1 X100 Y100 Z0.2")
+    assert printer.sd.dispatch(printer.gcode, "G0 X110 Y110 F3000")
     assert monitor.decision.state == "VERIFYING"
     assert monitor.decision.adjust_count == 1
     assert round(monitor.decision.auto_z_total, 3) == 0.02
@@ -337,8 +331,11 @@ def test_first_layer_three_adjustments_then_pause():
                 "e_velocity": 0.8,
             }
             action = d.on_rebound(
-                event, 80 * iteration + index * 10,
-                "z_adjust", "pause", t,
+                event,
+                80 * iteration + index * 10,
+                "z_adjust",
+                "pause",
+                t,
             )
         assert action == ("adjust" if iteration < 3 else "pause")
         if iteration < 3:
@@ -353,29 +350,37 @@ def test_distance_window_and_speed_similarity():
     d = LayerDecision()
     d.change_layer(1)
     for t, distance in ((1, 0), (2, 100), (3, 220)):
-        assert d.on_rebound(
-            {"time": t, "xy_velocity": 20.0, "e_velocity": 0.8},
-            distance, "z_adjust", "pause", t,
-        ) is None
-    assert d.on_rebound(
-        {"time": 4, "xy_velocity": 20.0, "e_velocity": 0.8},
-        270, "z_adjust", "pause", 4,
-    ) == "adjust"
+        assert (
+            d.on_rebound(
+                {"time": t, "xy_velocity": 20.0, "e_velocity": 0.8},
+                distance,
+                "z_adjust",
+                "pause",
+                t,
+            )
+            is None
+        )
+    assert (
+        d.on_rebound(
+            {"time": 4, "xy_velocity": 20.0, "e_velocity": 0.8},
+            270,
+            "z_adjust",
+            "pause",
+            4,
+        )
+        == "adjust"
+    )
 
 
 def test_first_layer_not_masked_even_with_old_min_layer():
-    printer, monitor = make_monitor(
-        first_layer_action="z_adjust", min_layer=2
-    )
+    printer, monitor = make_monitor(first_layer_action="z_adjust", min_layer=2)
     printer.stats.layer = 1
     emit(printer)
     assert monitor.decision.state == "ADJUST_PENDING"
 
 
 def test_no_extrusion_does_not_trigger():
-    printer, monitor = make_monitor(
-        first_layer_action="z_adjust"
-    )
+    printer, monitor = make_monitor(first_layer_action="z_adjust")
     printer.stats.layer = 1
     printer.motion.e = 0.0
     emit(printer)
@@ -384,9 +389,7 @@ def test_no_extrusion_does_not_trigger():
 
 
 def test_unknown_layer_does_not_adjust():
-    printer, monitor = make_monitor(
-        first_layer_action="z_adjust"
-    )
+    printer, monitor = make_monitor(first_layer_action="z_adjust")
     printer.stats.layer = None
     emit(printer)
     assert monitor.decision.state == "MONITORING"
@@ -394,9 +397,7 @@ def test_unknown_layer_does_not_adjust():
 
 
 def test_offset_conflict_pauses_not_overwrites():
-    printer, monitor = make_monitor(
-        first_layer_action="z_adjust"
-    )
+    printer, monitor = make_monitor(first_layer_action="z_adjust")
     printer.stats.layer = 1
     emit(printer)
     assert printer.sd.dispatch(printer.gcode, "G0 X105")
@@ -408,9 +409,7 @@ def test_offset_conflict_pauses_not_overwrites():
 
 
 def test_pause_resume_preserves_adjustment_ledger():
-    printer, monitor = make_monitor(
-        first_layer_action="z_adjust"
-    )
+    printer, monitor = make_monitor(first_layer_action="z_adjust")
     printer.stats.layer = 1
     emit(printer)
     printer.sd.dispatch(printer.gcode, "G0 X105")
@@ -426,9 +425,9 @@ def test_pause_resume_preserves_adjustment_ledger():
 def test_e_distance_integrates_only_positive_extrusion():
     d = ExtrusionDistance()
     p = SimpleNamespace
-    assert d.observe(0, p(x=0, y=0, e=0), 20, .8) == 0
-    assert d.observe(.2, p(x=4, y=0, e=.16), 20, .8) == 4
-    assert d.observe(.4, p(x=8, y=0, e=.16), 20, 0) == 4
+    assert d.observe(0, p(x=0, y=0, e=0), 20, 0.8) == 0
+    assert d.observe(0.2, p(x=4, y=0, e=0.16), 20, 0.8) == 4
+    assert d.observe(0.4, p(x=8, y=0, e=0.16), 20, 0) == 4
 
 
 def test_sensor_error_clears_pulse_reference():
@@ -442,11 +441,9 @@ def test_sensor_error_clears_pulse_reference():
 
 
 def test_history_bounded_to_one_minute():
-    d = ReboundHistory(
-        window_s=60, sample_interval=.1, baseline_duration=.2
-    )
+    d = ReboundHistory(window_s=60, sample_interval=0.1, baseline_duration=0.2)
     for index in range(1300):
-        d.update(round(index * .1, 3), 0, 40, .8)
+        d.update(round(index * 0.1, 3), 0, 40, 0.8)
     assert len(d.history) <= 602
 
 
@@ -505,11 +502,7 @@ def test_layer_transition_cancels_unapplied_z_adjustment():
 
 
 def test_first_layer_distance_window_does_not_require_fast_xy():
-    distance = ExtrusionDistance(
-        min_xy_velocity=1.0, min_e_velocity=0.03
-    )
+    distance = ExtrusionDistance(min_xy_velocity=1.0, min_e_velocity=0.03)
     p = SimpleNamespace
     distance.observe(0.0, p(x=0, y=0, e=0), 2, 0.06)
-    assert distance.observe(
-        0.5, p(x=1, y=0, e=0.03), 2, 0.06
-    ) == 1.0
+    assert distance.observe(0.5, p(x=1, y=0, e=0.03), 2, 0.06) == 1.0

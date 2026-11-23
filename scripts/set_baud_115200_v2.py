@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Set SHZK RS485 baud rate to 115200 via register 0x07D2."""
+
 import struct
 import time
 
@@ -15,11 +16,13 @@ def modbus_crc(data: bytes) -> bytes:
                 crc = (crc >> 1) ^ 0xA001
             else:
                 crc >>= 1
-    return struct.pack('<H', crc)
+    return struct.pack("<H", crc)
+
 
 def build_frame(slave, func, reg, value):
-    payload = struct.pack('>BBHH', slave, func, reg, value)
+    payload = struct.pack(">BBHH", slave, func, reg, value)
     return payload + modbus_crc(payload)
+
 
 def read_regs(ser, slave, reg, count):
     frame = build_frame(slave, 0x03, reg, count)
@@ -31,11 +34,14 @@ def read_regs(ser, slave, reg, count):
     if resp and len(resp) >= 5 and resp[0] == slave and resp[1] == 0x03:
         vals = []
         for i in range(resp[2] // 2):
-            vals.append(struct.unpack('>H', resp[3 + i*2 : 5 + i*2])[0])
+            vals.append(struct.unpack(">H", resp[3 + i * 2 : 5 + i * 2])[0])
         return vals
     return None
 
-ser = serial.Serial('/dev/ttyUSB0', 9600, bytesize=8, parity='N', stopbits=1, timeout=0.5)
+
+ser = serial.Serial(
+    "/dev/ttyUSB0", 9600, bytesize=8, parity="N", stopbits=1, timeout=0.5
+)
 time.sleep(0.1)
 
 # Read current config registers (0x07D0 = 2000, 0x07D1 = 2001, 0x07D2 = 2002)
@@ -61,7 +67,9 @@ print(f"  Response: {resp.hex() if resp else 'none'}")
 print("\n=== Verifying at 115200 baud ===")
 ser.close()
 time.sleep(0.5)
-ser = serial.Serial('/dev/ttyUSB0', 115200, bytesize=8, parity='N', stopbits=1, timeout=0.5)
+ser = serial.Serial(
+    "/dev/ttyUSB0", 115200, bytesize=8, parity="N", stopbits=1, timeout=0.5
+)
 time.sleep(0.1)
 
 vals = read_regs(ser, 1, 0x07D0, 3)
