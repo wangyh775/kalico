@@ -13,6 +13,7 @@ class FakeReactor:
         self.now = 0.0
         self.callbacks = []
         self.pauses = []
+        self.on_pause = None
 
     def monotonic(self):
         return self.now
@@ -22,6 +23,10 @@ class FakeReactor:
 
     def pause(self, waketime):
         self.pauses.append(waketime)
+        if self.on_pause:
+            callback = self.on_pause
+            self.on_pause = None
+            callback()
 
 
 class FakeGcode:
@@ -29,12 +34,17 @@ class FakeGcode:
         self.printer = None
         self.scripts = []
         self.messages = []
+        self.on_wait = None
 
     def register_command(self, name, callback, desc=None):
         pass
 
     def run_script(self, script):
         self.scripts.append(script)
+        if script == "M400" and self.on_wait is not None:
+            callback = self.on_wait
+            self.on_wait = None
+            callback()
         if "Z_ADJUST=" in script:
             part = script.split("Z_ADJUST=", 1)[1].split()[0]
             self.printer.gcode_move.offset += float(part)
@@ -99,14 +109,21 @@ class FakeMotion:
             "live_position": self.position,
         }
 
+    def get_position_at_print_time(self, print_time):
+        return SimpleNamespace(
+            x=self.xy * print_time, y=0.0, e=self.e * print_time
+        )
+
 
 class FakePause:
     def __init__(self):
         self.is_paused = False
         self.sent = 0
+        self.pause_command_sent = False
 
     def send_pause_command(self):
         self.sent += 1
+        self.pause_command_sent = True
 
 
 class FakeSD:
@@ -315,7 +332,10 @@ def test_first_layer_adjust_queued_at_travel_boundary():
     assert monitor.decision.adjust_count == 1
     assert round(monitor.decision.auto_z_total, 3) == 0.02
     assert round(printer.gcode_move.offset, 3) == 0.02
-    assert "SET_GCODE_OFFSET Z_ADJUST=0.02000" in printer.gcode.scripts[0]
+    assert any(
+        "SET_GCODE_OFFSET Z_ADJUST=0.02000" in script
+        for script in printer.gcode.scripts
+    )
 
 
 def test_first_layer_three_adjustments_then_pause():
@@ -506,3 +526,98 @@ def test_first_layer_distance_window_does_not_require_fast_xy():
     p = SimpleNamespace
     distance.observe(0.0, p(x=0, y=0, e=0), 2, 0.06)
     assert distance.observe(0.5, p(x=1, y=0, e=0.03), 2, 0.06) == 1.0
+
+
+def test_reset_event_invalidates_stale_pending_pause():
+    printer, monitor = make_monitor(normal_layer_action="pause")
+    emit(printer)
+    assert len(printer.reactor.callbacks) == 1
+    printer.stats.state = "standby"
+    monitor._handle_job_end()  # print_stats:reset
+    run_callbacks(printer)
+    assert not printer.pause.sent
+    assert "PAUSE" not in printer.gcode.scripts
+    assert not monitor._job_active
+
+
+def test_cancel_during_pause_delay_skips_stale_pause_macro():
+    printer, monitor = make_monitor(normal_layer_action="pause")
+    emit(printer)
+    printer.reactor.on_pause = lambda: (
+        setattr(printer.stats, "state", "cancelled"),
+        monitor._handle_job_end(),
+    )
+    run_callbacks(printer)
+    assert printer.pause.sent == 1
+    assert "PAUSE" not in printer.gcode.scripts
+
+
+def test_pause_during_m400_does_not_apply_z_offset():
+    printer, monitor = make_monitor(first_layer_action="z_adjust")
+    printer.stats.layer = 1
+    emit(printer)
+    assert monitor.decision.state == "ADJUST_PENDING"
+    printer.gcode.on_wait = lambda: monitor._request_pause(
+        "EXTERNAL_STOP_DURING_M400"
+    )
+    assert printer.sd.dispatch(printer.gcode, "G0 X111")
+    assert monitor.decision.state == "PAUSE_PENDING"
+    assert not any("SET_GCODE_OFFSET" in x for x in printer.gcode.scripts)
+    assert monitor.decision.adjust_count == 0
+
+
+def test_reset_during_m400_invalidates_adjustment_transaction():
+    printer, monitor = make_monitor(first_layer_action="z_adjust")
+    printer.stats.layer = 1
+    emit(printer)
+    printer.gcode.on_wait = lambda: (
+        setattr(printer.stats, "state", "standby"),
+        monitor._handle_job_end(),
+    )
+    assert printer.sd.dispatch(printer.gcode, "G0 X111")
+    assert not any("SET_GCODE_OFFSET" in x for x in printer.gcode.scripts)
+    assert monitor.decision.adjust_count == 0
+
+
+def test_reset_cleans_previous_auto_offset_before_next_job():
+    printer, monitor = make_monitor(first_layer_action="z_adjust")
+    printer.stats.layer = 1
+    emit(printer)
+    assert printer.sd.dispatch(printer.gcode, "G0 X110")
+    assert round(printer.gcode_move.offset, 2) == 0.02
+    printer.stats.state = "standby"
+    monitor._handle_job_end()
+    run_callbacks(printer)
+    assert round(printer.gcode_move.offset, 3) == 0
+    printer.stats.state = "printing"
+    printer.reactor.now = 9.0
+    printer.cell.publish(9.0, 0)
+    assert monitor.decision.adjust_count == 0
+    assert monitor.decision.auto_z_total == 0
+
+
+def test_motion_velocity_is_signed_and_timestamp_aligned():
+    printer, monitor = make_monitor()
+    first = monitor._motion_at_sample(1.0)
+    assert first is None
+    xy, e, path = monitor._motion_at_sample(1.1)
+    assert xy > 0
+    assert e > 0
+    assert path >= 0
+    printer.motion.e = -0.8
+    # The changed motion position is treated as an invalid E transition
+    # for extrusion by the positive-velocity gate.
+    result = monitor._motion_at_sample(1.2)
+    assert result is not None
+    assert result[1] < 0
+
+
+def test_missing_motion_history_does_not_vote():
+    printer, monitor = make_monitor(
+        first_layer_action="z_adjust"
+    )
+    printer.stats.layer = 1
+    printer.motion.get_position_at_print_time = lambda timestamp: None
+    emit(printer)
+    assert not monitor.decision.votes
+    assert monitor.decision.state == "MONITORING"

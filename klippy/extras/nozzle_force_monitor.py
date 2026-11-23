@@ -161,6 +161,9 @@ class NozzleForceMonitor:
         self._cleanup_total = 0.0
         self.offset_conflict = False
         self._pause_scheduled = False
+        self._job_generation = 0
+        self._last_motion = None
+        self._last_motion_sample_time = None
         self.printer.register_event_handler(
             "klippy:connect", self._handle_connect
         )
@@ -169,6 +172,7 @@ class NozzleForceMonitor:
             "print_stats:complete_printing",
             "print_stats:cancelled_printing",
             "print_stats:error_printing",
+            "print_stats:reset",
         ):
             self.printer.register_event_handler(event, self._handle_job_end)
         self.gcode.register_command(
@@ -236,9 +240,12 @@ class NozzleForceMonitor:
                 "Nozzle monitor: previous Z correction not cleaned; "
                 "automatic Z changes blocked"
             )
+        self._job_generation += 1
         self._job_active = True
         self.decision.reset()
         self.distance.reset()
+        self._last_motion = None
+        self._last_motion_sample_time = None
         self._reset_samples()
         self.force_history.clear()
         self._last_history_time = None
@@ -252,12 +259,28 @@ class NozzleForceMonitor:
         self._printing = True
 
     def _handle_job_end(self):
+        # Reset and normal print completion both invalidate pending actions.
+        # Never reuse an asynchronous pause or staged Z move in a new job.
+        self._job_generation += 1
         self._printing = False
         self._job_active = False
+        self._pause_scheduled = False
+        self.triggered = False
         self.layer_armed = False
+        self.current_layer = None
+        self._last_layer = None
+        self._arm_time = None
         self.decision.change_layer(None)
+        self.decision.votes.clear()
+        self.decision.state = "MONITORING"
+        self.decision.pending_since = None
         self._reset_samples()
-        # MOVE=0: never physically move a nozzle during print teardown.
+        self.distance.reset()
+        self._last_motion = None
+        self._last_motion_sample_time = None
+        self.force_history.clear()
+        self._last_history_time = None
+        # Preserve the offset ledger until verified cleanup succeeds.
         if self._z_cleanup_needed:
             self.reactor.register_callback(self._cleanup_offset)
 
@@ -299,6 +322,45 @@ class NozzleForceMonitor:
     def _is_printing(self, eventtime):
         return self.print_stats.get_status(eventtime)["state"] == "printing"
 
+    def _motion_at_sample(self, timestamp):
+        """Match motion to a force timestamp in the print-time domain.
+
+        Compare adjacent trapq positions at ~10Hz. Extruder velocity is
+        signed, so retractions and non-extruding moves are rejected. Never
+        extrapolate a cached motion_report status into missing history.
+        """
+        last_time = self._last_motion_sample_time
+        if last_time is not None and (
+            timestamp - last_time < self.history_interval
+        ):
+            return None
+        self._last_motion_sample_time = timestamp
+        position = self.motion_report.get_position_at_print_time(timestamp)
+        if position is None:
+            self._last_motion = None
+            self.distance._previous = None
+            return None
+        previous = self._last_motion
+        self._last_motion = (timestamp, position)
+        if previous is None:
+            return None
+        previous_time, previous_pos = previous
+        dt = timestamp - previous_time
+        if dt <= 0 or dt > 0.5:
+            self.distance._previous = None
+            return None
+        xy_velocity = math.hypot(
+            position.x - previous_pos.x, position.y - previous_pos.y
+        ) / dt
+        e_velocity = (position.e - previous_pos.e) / dt
+        if not (math.isfinite(xy_velocity) and math.isfinite(e_velocity)):
+            self.distance._previous = None
+            return None
+        path_distance = self.distance.observe(
+            timestamp, position, xy_velocity, e_velocity
+        )
+        return xy_velocity, e_velocity, path_distance
+
     def _on_force_data(self, msg):
         if not self.enabled:
             return True
@@ -309,6 +371,8 @@ class NozzleForceMonitor:
                 self._printing = False
                 self._reset_samples()
                 self.distance._previous = None
+                self._last_motion = None
+                self._last_motion_sample_time = None
             return True
         if not self._job_active:
             self._begin_print()
@@ -326,13 +390,6 @@ class NozzleForceMonitor:
             and self.current_layer >= 1
             and now >= self._arm_time
         )
-        motion = self.motion_report.get_status(now)
-        xy_velocity = motion.get("live_velocity")
-        e_velocity = motion.get("live_extruder_velocity")
-        path_distance = self.distance.observe(
-            now, motion.get("live_position"), xy_velocity, e_velocity
-        )
-        self.decision.on_progress(path_distance)
         if self.decision.pending_expired(now, self.z_pending_timeout):
             self._request_pause("Z_ADJUST_TIMEOUT")
         if not (self.load_cell.is_calibrated() and self.load_cell.is_tared()):
@@ -362,25 +419,10 @@ class NozzleForceMonitor:
                 self._reset_samples()
                 self.decision.votes.clear()
             self._last_tare = tare_counts
-            self._process_sample(
-                timestamp,
-                force_g,
-                xy_velocity,
-                e_velocity,
-                path_distance,
-                now,
-            )
+            self._process_sample(timestamp, force_g, now)
         return True
 
-    def _process_sample(
-        self,
-        timestamp,
-        force_g,
-        xy_velocity,
-        e_velocity,
-        path_distance,
-        now,
-    ):
+    def _process_sample(self, timestamp, force_g, now):
         previous = self._last_sample_time
         if (
             previous is None
@@ -399,19 +441,21 @@ class NozzleForceMonitor:
             )
             self.filtered_force_g += alpha * (force_g - self.filtered_force_g)
         self._last_sample_time = timestamp
-        if (
-            self._last_history_time is None
-            or timestamp - self._last_history_time >= self.history_interval
+        motion = self._motion_at_sample(timestamp)
+        if motion is None:
+            # No trustworthy velocity for this sample: never cast a vote.
+            return
+        xy_velocity, e_velocity, path_distance = motion
+        self.decision.on_progress(path_distance)
+        self._last_history_time = timestamp
+        self.force_history.append(
+            (timestamp, self.filtered_force_g, xy_velocity, e_velocity)
+        )
+        while (
+            self.force_history
+            and self.force_history[0][0] < timestamp - self.window_s
         ):
-            self._last_history_time = timestamp
-            self.force_history.append(
-                (timestamp, self.filtered_force_g, xy_velocity, e_velocity)
-            )
-            while (
-                self.force_history
-                and self.force_history[0][0] < timestamp - self.window_s
-            ):
-                self.force_history.popleft()
+            self.force_history.popleft()
         if not self.layer_armed or self.triggered:
             return
         matched = self.detector.update(
@@ -444,7 +488,7 @@ class NozzleForceMonitor:
             )
 
     def _request_pause(self, reason):
-        if self._pause_scheduled:
+        if self._pause_scheduled or not self._job_active:
             return
         self._pause_scheduled = True
         self.triggered = True
@@ -457,9 +501,30 @@ class NozzleForceMonitor:
             and self.detector.baseline_g is not None
             else None
         )
-        self.reactor.register_callback(self._trigger_event)
+        token = self._job_generation
+        self.reactor.register_callback(
+            lambda eventtime: self._trigger_event(eventtime, token)
+        )
 
-    def _trigger_event(self, eventtime):
+    def _pause_request_valid(self, eventtime, token, allow_paused=False):
+        if (
+            token != self._job_generation
+            or not self._job_active
+            or not self._pause_scheduled
+            or not self.enabled
+            or self.pause_resume.is_paused
+        ):
+            return False
+        state = self.print_stats.get_status(eventtime)["state"]
+        return state == "printing" or (
+            allow_paused
+            and state == "paused"
+            and self.pause_resume.pause_command_sent
+        )
+
+    def _trigger_event(self, eventtime, token):
+        if not self._pause_request_valid(eventtime, token):
+            return
         self.printer.send_event(
             "nozzle_force_monitor:triggered",
             {
@@ -473,14 +538,18 @@ class NozzleForceMonitor:
         self.gcode.respond_info(
             f"Nozzle monitor: {self.decision.last_reason}; pausing"
         )
-        if self.pause_resume.is_paused:
-            self.decision.state = "PAUSED"
-            return
         try:
             self.pause_resume.send_pause_command()
             self.reactor.pause(self.reactor.monotonic() + self.pause_delay)
+            # The pause request itself can advance the SD task to "paused".
+            # A reset/cancel/new job invalidates token regardless of state.
+            if not self._pause_request_valid(
+                self.reactor.monotonic(), token, allow_paused=True
+            ):
+                return
             self.gcode.run_script("PAUSE")
-            self.decision.state = "PAUSED"
+            if token == self._job_generation:
+                self.decision.state = "PAUSED"
         except Exception:
             logging.getLogger(__name__).exception(
                 "Nozzle monitor failed to pause print"
@@ -529,25 +598,64 @@ class NozzleForceMonitor:
         if "xyz" not in homed or position[2] + self.z_step > axis_max.z - 0.01:
             self._request_pause("Z_ADJUST_UNSAFE_POSITION")
             return None
-        # Preserve external/manual offset; only add our tracked delta.
-        command = (
-            f"M400\nSET_GCODE_OFFSET Z_ADJUST={self.z_step:.5f} "
-            "MOVE=1 MOVE_SPEED=2\nM400"
-        )
+        # Reserve an APPLYING transaction before yielding to M400.
+        if not self.decision.begin_apply():
+            return None
+        token = self._job_generation
         distance = self.distance.distance
 
         def committed():
-            self._z_expected = current_offset + self.z_step
-            self._z_cleanup_needed = True
-            self.decision.applied_adjust(distance)
-            self._cleanup_total = self.decision.auto_z_total
-            self.detector.reset_detection(clear_history=True)
-            self.gcode.respond_info(
-                f"Nozzle monitor: Z offset +{self.z_step:.3f}mm, "
-                f"total +{self.decision.auto_z_total:.3f}mm"
-            )
+            self._commit_z_adjust(token, current_offset, distance)
 
-        return command, committed
+        return "M400", committed
+
+    def _commit_z_adjust(self, token, old_offset, distance):
+        # Executed at the SD command boundary *after* the first M400.
+        # Another reactor callback may have paused/cancelled the print.
+        now = self.reactor.monotonic()
+        if (
+            token != self._job_generation
+            or not self._job_active
+            or not self.enabled
+            or not self._is_printing(now)
+            or self.pause_resume.is_paused
+            or self.decision.state != "APPLYING"
+            or (self.print_stats.get_status(now).get("info") or {}).get(
+                "current_layer"
+            ) != 1
+        ):
+            if self.decision.state == "APPLYING":
+                self.decision.state = "MONITORING"
+            return
+        if abs(self._read_z_offset() - old_offset) > 1e-5:
+            self.offset_conflict = True
+            self._request_pause("Z_OFFSET_CONFLICT")
+            return
+
+        # No reactor wait between the coordinate change and ledger update.
+        # If Klipper raises after changing the offset, capture that delta
+        # before propagating the error to virtual_sdcard.
+        try:
+            self.gcode.run_script(
+                f"SET_GCODE_OFFSET Z_ADJUST={self.z_step:.5f} "
+                "MOVE=1 MOVE_SPEED=2"
+            )
+        finally:
+            delta = self._read_z_offset() - old_offset
+            if delta > 1e-5:
+                self._z_expected = old_offset + delta
+                self._z_cleanup_needed = True
+                self._cleanup_total += delta
+                if not self.decision.applied_adjust(distance):
+                    self.offset_conflict = True
+                    self._request_pause("Z_ADJUST_LEDGER_CONFLICT")
+                self.detector.reset_detection(clear_history=True)
+        self.gcode.respond_info(
+            f"Nozzle monitor: Z offset adjusted +{self.z_step:.3f}mm; "
+            f"total +{self._cleanup_total:.3f}mm"
+        )
+        # The ledger is already updated if a cancel happens during M400.
+        self.gcode.run_script("M400")
 
     cmd_SET_NOZZLE_FORCE_MONITOR_help = (
         "Enable/disable monitoring and reset the latched alarm"
@@ -559,6 +667,8 @@ class NozzleForceMonitor:
         if enable is not None:
             self.enabled = bool(enable)
         if reset:
+            # Invalidate any queued pause/adjust callback before clearing.
+            self._job_generation += 1
             self.triggered = False
             self._pause_scheduled = False
             self._reset_samples()
@@ -567,6 +677,7 @@ class NozzleForceMonitor:
                 "PAUSED",
                 "PAUSE_PENDING",
                 "ADJUST_PENDING",
+                "APPLYING",
                 "VERIFYING",
             ):
                 self.decision.state = "MONITORING"

@@ -124,7 +124,7 @@ class LayerDecision:
             self.generation += 1
             self.verify_start_distance = None
             self.verify_progress = 0.0
-            if self.state in ("ADJUST_PENDING", "VERIFYING"):
+            if self.state in ("ADJUST_PENDING", "APPLYING", "VERIFYING"):
                 self.state = "MONITORING"
                 self.pending_since = None
         self.layer = layer
@@ -210,12 +210,24 @@ class LayerDecision:
             self.state = "PAUSE_PENDING"
         return action
 
-    def applied_adjust(self, distance):
+    def begin_apply(self):
         if self.state != "ADJUST_PENDING":
+            return False
+        self.state = "APPLYING"
+        self.pending_since = None
+        return True
+
+    def applied_adjust(self, distance):
+        # The offset may take effect while the reactor processes a pause.
+        # Record real motion even when the state became PAUSE_PENDING.
+        if self.state not in (
+            "ADJUST_PENDING", "APPLYING", "PAUSE_PENDING", "PAUSED"
+        ):
             return False
         self.adjust_count += 1
         self.auto_z_total = round(self.auto_z_total + self.adjust_step, 6)
-        self.state = "VERIFYING"
+        if self.state in ("ADJUST_PENDING", "APPLYING"):
+            self.state = "VERIFYING"
         self.verify_start_distance = distance
         self.verify_progress = 0.0
         self.last_verification = None

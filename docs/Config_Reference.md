@@ -6414,9 +6414,13 @@ Otherwise it exposes `offset_conflict` and preserves the user's offset.
 On an invalid sensor reading, the detector's current pulse is reset.
 A latched pause never auto-resumes.
 
-The effective path uses `motion_report.live_position` and requested
-XY/E velocities; it is an estimate of commanded movement, not measured
-filament flow, and not perfectly synchronized to the 660Hz ADC stream.
+The effective path uses time-aligned positions from the motion trapqs,
+queried at each retained (~10 Hz) force sample's Klipper print timestamp.
+Signed E velocity is calculated from adjacent position samples, so
+retraction and missing trapq history cannot vote as positive extrusion.
+This remains an estimate of commanded movement rather than measured
+filament flow. Print resets and cancellations invalidate queued actions;
+an in-progress Z adjustment is rechecked after M400 before applying it.
 The 200mm/60s/100mm/500g defaults are uncalibrated experimental values.
 A Z offset change may degrade first-layer adhesion. Hardware safety
 protections must remain enabled.

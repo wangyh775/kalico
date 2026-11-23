@@ -295,6 +295,29 @@ class PrinterMotionReport:
                 pos,
             )
 
+    def get_position_at_print_time(self, print_time):
+        """Return requested XYZE position at an ADC sample's print time.
+
+        Both the load-cell sample timestamps and the trapq use Klipper
+        print time.  Do not use the 250ms-cached get_status() for
+        sample-by-sample force/motion correlation.
+        """
+        toolhead_trapq = self.dtrapqs.get("toolhead")
+        if toolhead_trapq is None:
+            return None
+        xyz, _ = toolhead_trapq.get_trapq_position(print_time)
+        if xyz is None:
+            return None
+        toolhead = self.printer.lookup_object("toolhead")
+        extruder = toolhead.get_extruder().get_name()
+        e_trapq = self.dtrapqs.get(extruder)
+        if e_trapq is None:
+            return None
+        epos, _ = e_trapq.get_trapq_position(print_time)
+        if epos is None:
+            return None
+        return toolhead.Coord(*(xyz[:3] + (epos[0],)))
+
     # Status reporting
     def get_status(self, eventtime):
         if eventtime < self.next_status_time or not self.dtrapqs:
