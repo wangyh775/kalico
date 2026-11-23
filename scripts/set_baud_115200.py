@@ -5,6 +5,7 @@ import time
 
 import serial
 
+
 def modbus_crc(data: bytes) -> bytes:
     crc = 0xFFFF
     for byte in data:
