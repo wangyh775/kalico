@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Write baud rate to SHZK Modbus register 0x000E to set 115200."""
-import serial
 import struct
 import time
+
+import serial
 
 def modbus_crc(data: bytes) -> bytes:
     crc = 0xFFFF
@@ -48,7 +49,7 @@ else:
 # So we write (0x0A << 8) | current_addr
 new_val = (0x0A << 8) | 1  # 0x0A01
 print(f"\n=== Writing 0x{new_val:04X} ({new_val}) to register 0x000E ===")
-print(f"  Setting baud code to 0x0A (115200), preserving slave address 1")
+print("  Setting baud code to 0x0A (115200), preserving slave address 1")
 frame = write_reg(1, 0x000E, new_val)
 print(f"  Frame: {frame.hex()}")
 ser.write(frame)

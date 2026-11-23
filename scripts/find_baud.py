@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Try to communicate at 115200 after baud rate change, and try to restore if needed."""
-import serial
 import struct
 import time
+
+import serial
 
 def modbus_crc(data: bytes) -> bytes:
     crc = 0xFFFF

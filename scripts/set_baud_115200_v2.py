@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Set SHZK RS485 baud rate to 115200 via register 0x07D2."""
-import serial
 import struct
 import time
+
+import serial
 
 def modbus_crc(data: bytes) -> bytes:
     crc = 0xFFFF
@@ -64,7 +65,7 @@ time.sleep(0.1)
 
 vals = read_regs(ser, 1, 0x07D0, 3)
 if vals:
-    print(f"  SUCCESS at 115200!")
+    print("  SUCCESS at 115200!")
     print(f"  Reg 0x07D0 (device addr): {vals[0]}")
     print(f"  Reg 0x07D1 (RS232 baud):  {vals[1]}")
     print(f"  Reg 0x07D2 (RS485 baud):  {vals[2]}")

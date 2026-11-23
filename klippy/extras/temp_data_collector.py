@@ -835,12 +835,10 @@ class TemperatureDataCollector:
         cooling_data = []
         start_time = self.reactor.monotonic()
 
-        if mode == "duration":
-            end_condition = (
-                lambda: (self.reactor.monotonic() - start_time) >= duration
-            )
-        else:
-            end_condition = lambda: self._get_sensor_temp() <= target_temp
+        def end_condition():
+            if mode == "duration":
+                return (self.reactor.monotonic() - start_time) >= duration
+            return self._get_sensor_temp() <= target_temp
 
         while not end_condition():
             temp = self._get_sensor_temp()
