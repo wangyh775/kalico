@@ -21,9 +21,6 @@ DEFAULT_ERROR_GCODE = """
 class VirtualSD:
     def __init__(self, config):
         self.printer = config.get_printer()
-        self.printer.register_event_handler(
-            "klippy:shutdown", self.handle_shutdown
-        )
         # sdcard state
         sd = config.get("path")
         self.with_subdirs = config.getboolean("with_subdirs", False)
@@ -59,8 +56,11 @@ class VirtualSD:
             self.cmd_SDCARD_PRINT_FILE,
             desc=self.cmd_SDCARD_PRINT_FILE_help,
         )
+        self.printer.register_event_handler(
+            "klippy:analyze_shutdown", self._handle_analyze_shutdown
+        )
 
-    def handle_shutdown(self):
+    def _handle_analyze_shutdown(self, msg, details):
         if self.work_timer is not None:
             self.must_pause_work = True
             try:
@@ -275,11 +275,10 @@ class VirtualSD:
         return self.cmd_from_sd
 
     def register_before_dispatch(self, callback):
-        """Run optional queued actions at G-code command boundaries.
+        """Run an optional script at a G-code command boundary.
 
-        A hook returns (script, commit_callback) or None. The script
-        is dispatched before the file's next command. The commit callback
-        only runs if that script finishes without a G-code exception.
+        A hook returns (script, commit_callback) or None. The commit
+        callback only runs after its script completes without error.
         """
         self.before_dispatch_hooks.append(callback)
 
