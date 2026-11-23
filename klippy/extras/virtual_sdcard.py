@@ -278,7 +278,8 @@ class VirtualSD:
         """Run an optional script at a G-code command boundary.
 
         A hook returns (script, commit_callback) or None. The commit
-        callback only runs after its script completes without error.
+        callback runs after its script; returning False aborts dispatch
+        of the current SD line without advancing the file position.
         """
         self.before_dispatch_hooks.append(callback)
 
@@ -331,14 +332,25 @@ class VirtualSD:
                 next_file_position = self.file_position + len(line) + 1
             self.next_file_position = next_file_position
             try:
+                abort_dispatch = False
                 for hook in self.before_dispatch_hooks:
                     result = hook(line)
                     if result is None:
                         continue
                     script, commit_callback = result
                     self.gcode.run_script(script)
-                    if commit_callback is not None:
-                        commit_callback()
+                    if (
+                        commit_callback is not None
+                        and commit_callback() is False
+                    ):
+                        abort_dispatch = True
+                        break
+                if abort_dispatch:
+                    # Leave the interrupted SD line unconsumed so a
+                    # resume cannot silently skip part of the print.
+                    self.must_pause_work = True
+                    self.next_file_position = self.file_position
+                    break
                 self.gcode.run_script(line)
             except self.gcode.error as e:
                 error_message = str(e)

@@ -331,7 +331,7 @@ class NozzleForceMonitor:
         """
         last_time = self._last_motion_sample_time
         if last_time is not None and (
-            timestamp - last_time < self.history_interval
+            timestamp - last_time + 1e-9 < self.history_interval
         ):
             return None
         self._last_motion_sample_time = timestamp

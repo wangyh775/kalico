@@ -139,8 +139,7 @@ class FakeSD:
             return False
         script, commit = action
         gcode.run_script(script)
-        commit()
-        return True
+        return commit() is not False
 
 
 class FakeGcodeMove:
@@ -560,7 +559,7 @@ def test_pause_during_m400_does_not_apply_z_offset():
     printer.gcode.on_wait = lambda: monitor._request_pause(
         "EXTERNAL_STOP_DURING_M400"
     )
-    assert printer.sd.dispatch(printer.gcode, "G0 X111")
+    assert not printer.sd.dispatch(printer.gcode, "G0 X111")
     assert monitor.decision.state == "PAUSE_PENDING"
     assert not any("SET_GCODE_OFFSET" in x for x in printer.gcode.scripts)
     assert monitor.decision.adjust_count == 0
@@ -574,7 +573,7 @@ def test_reset_during_m400_invalidates_adjustment_transaction():
         setattr(printer.stats, "state", "standby"),
         monitor._handle_job_end(),
     )
-    assert printer.sd.dispatch(printer.gcode, "G0 X111")
+    assert not printer.sd.dispatch(printer.gcode, "G0 X111")
     assert not any("SET_GCODE_OFFSET" in x for x in printer.gcode.scripts)
     assert monitor.decision.adjust_count == 0
 
