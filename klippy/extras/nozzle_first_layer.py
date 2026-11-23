@@ -221,7 +221,10 @@ class LayerDecision:
         # The offset may take effect while the reactor processes a pause.
         # Record real motion even when the state became PAUSE_PENDING.
         if self.state not in (
-            "ADJUST_PENDING", "APPLYING", "PAUSE_PENDING", "PAUSED"
+            "ADJUST_PENDING",
+            "APPLYING",
+            "PAUSE_PENDING",
+            "PAUSED",
         ):
             return False
         self.adjust_count += 1

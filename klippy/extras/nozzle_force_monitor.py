@@ -349,9 +349,10 @@ class NozzleForceMonitor:
         if dt <= 0 or dt > 0.5:
             self.distance._previous = None
             return None
-        xy_velocity = math.hypot(
-            position.x - previous_pos.x, position.y - previous_pos.y
-        ) / dt
+        xy_velocity = (
+            math.hypot(position.x - previous_pos.x, position.y - previous_pos.y)
+            / dt
+        )
         e_velocity = (position.e - previous_pos.e) / dt
         if not (math.isfinite(xy_velocity) and math.isfinite(e_velocity)):
             self.distance._previous = None
@@ -622,7 +623,8 @@ class NozzleForceMonitor:
             or self.decision.state != "APPLYING"
             or (self.print_stats.get_status(now).get("info") or {}).get(
                 "current_layer"
-            ) != 1
+            )
+            != 1
         ):
             if self.decision.state == "APPLYING":
                 self.decision.state = "MONITORING"

@@ -613,9 +613,7 @@ def test_motion_velocity_is_signed_and_timestamp_aligned():
 
 
 def test_missing_motion_history_does_not_vote():
-    printer, monitor = make_monitor(
-        first_layer_action="z_adjust"
-    )
+    printer, monitor = make_monitor(first_layer_action="z_adjust")
     printer.stats.layer = 1
     printer.motion.get_position_at_print_time = lambda timestamp: None
     emit(printer)
