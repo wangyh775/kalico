@@ -5,6 +5,7 @@
 import logging
 from enum import IntEnum, unique
 
+
 class MachineStateManagerErr(Exception):
     """Machine state manager error base class"""
     pass
