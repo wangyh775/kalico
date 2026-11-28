@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """After baud rate change: scan all baud rates to find device, and try reading reg 0x07D2."""
-import serial
 import struct
 import time
+
+import serial
+
 
 def modbus_crc(data: bytes) -> bytes:
     crc = 0xFFFF
