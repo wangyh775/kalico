@@ -33,6 +33,7 @@ class VirtualSD:
         self.reactor = self.printer.get_reactor()
         self.must_pause_work = self.cmd_from_sd = False
         self.next_file_position = 0
+        self.recovery_source_line = ""
         self.work_timer = None
         # Error handling
         gcode_macro = self.printer.load_object(config, "gcode_macro")
@@ -321,10 +322,14 @@ class VirtualSD:
             else:
                 next_file_position = self.file_position + len(line) + 1
             self.next_file_position = next_file_position
+            self.recovery_source_line = line
+            dispatched = False
             try:
                 self.gcode.run_script(line)
+                dispatched = True
             except self.gcode.error as e:
                 error_message = str(e)
+                self.printer.send_event("virtual_sdcard:recovery_error", error_message)
                 try:
                     self.gcode.run_script(self.on_error_gcode.render())
                 except:
@@ -332,12 +337,16 @@ class VirtualSD:
                 break
             except:
                 logging.exception("virtual_sdcard dispatch")
+                self.printer.send_event("virtual_sdcard:recovery_error", "Unhandled dispatch error")
                 break
+            finally:
+                self.recovery_source_line = ""
             self.cmd_from_sd = False
             self.file_position = self.next_file_position
-            self.printer.send_event(
-                "virtual_sdcard:recovery_line", self.file_position, line
-            )
+            if dispatched:
+                self.printer.send_event(
+                    "virtual_sdcard:recovery_line", self.file_position, line
+                )
             # Do we need to skip around?
             if self.next_file_position != next_file_position:
                 try:
