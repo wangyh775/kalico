@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Probe SHZK thermocouple Modbus RTU temperature transmitter."""
-import serial
 import struct
 import time
+
+import serial
+
 
 def modbus_crc(data: bytes) -> bytes:
     crc = 0xFFFF
@@ -68,7 +70,7 @@ for baud in BAUD_RATES:
                     resp2 = try_read(ser, slave, func_code, 0, 8)
                     if resp2 and len(resp2) >= 21:  # 1+1+1+16+2
                         data = resp2[3:3+16]
-                        print(f"  Raw register values (addr 0-7):")
+                        print("  Raw register values (addr 0-7):")
                         for i in range(0, 16, 2):
                             val = struct.unpack('>H', data[i:i+2])[0]
                             temp = parse_temp(val)
@@ -95,7 +97,7 @@ for baud in BAUD_RATES:
                         resp2 = try_read(ser, slave, func_code, 0, 8)
                         if resp2 and len(resp2) >= 21:
                             data = resp2[3:3+16]
-                            print(f"  Raw register values (addr 0-7):")
+                            print("  Raw register values (addr 0-7):")
                             for i in range(0, 16, 2):
                                 val = struct.unpack('>H', data[i:i+2])[0]
                                 temp = parse_temp(val)

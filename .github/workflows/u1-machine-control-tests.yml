@@ -1,0 +1,32 @@
+name: U1 source port tests
+on:
+  pull_request:
+    paths:
+      - 'klippy/extras/machine_state_manager.py'
+      - 'klippy/extras/print_task_config.py'
+      - 'klippy/extras/homing_repeatability.py'
+      - 'klippy/extras/homing.py'
+      - 'klippy/extras/pressure_advance_advisor.py'
+      - 'klippy/extras/filament_entangle_detect.py'
+      - 'klippy/extras/exception_manager.py'
+      - 'test/u1_machine_control/**'
+      - '.github/workflows/u1-machine-control-tests.yml'
+  push:
+    branches:
+      - 'feat/u1-inspired-machine-control'
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Kalico runtime dependencies
+        run: python -m pip install -r scripts/klippy-requirements.txt
+      - name: Compile
+        run: python3 -m py_compile klippy/extras/{machine_state_manager,print_task_config,homing_repeatability,homing,pressure_advance_advisor,filament_entangle_detect,exception_manager}.py test/u1_machine_control/test_modules.py
+      - name: Unit tests
+        run: python3 -m unittest discover -s test/u1_machine_control -v

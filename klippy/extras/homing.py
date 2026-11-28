@@ -6,6 +6,7 @@
 import logging
 import math
 
+from ..mcu import MCU_endstop
 from .danger_options import get_danger_options
 
 HOMING_START_DELAY = 0.001
@@ -334,6 +335,20 @@ class Homing:
             # Perform first home
             endstops = [es for rail in rails for es in rail.get_endstops()]
             hi = rails[0].get_homing_info()
+            repeat = (
+                self.printer.lookup_object("homing_repeatability", None)
+                if homing_axes in ("x", "y") else None
+            )
+            if repeat is not None and repeat.applies(homing_axes):
+                if (homing_axes not in ("x", "y") or len(rails) != 1
+                        or hi.use_sensorless_homing or hi.retract_dist <= 0.
+                        or not all(isinstance(es, MCU_endstop) for es, _ in endstops)):
+                    raise self.printer.command_error(
+                        "Repeatability requires one XY rail, physical endstop "
+                        "and positive homing_retract_dist"
+                    )
+            else:
+                repeat = None
             hmove = HomingMove(self.printer, endstops, self.toolhead, self.gcmd)
 
             try:
@@ -361,6 +376,9 @@ class Homing:
                         hp - ad * retract_r for hp, ad in zip(homepos, axes_d)
                     ]
                     self.toolhead.move(retractpos, hi.retract_speed)
+                    if repeat is not None and repeat.second_homing_before_delay:
+                        self.toolhead.dwell(repeat.second_homing_before_delay)
+                        self.toolhead.wait_moves()
                     if not hi.use_sensorless_homing or needs_rehome:
                         # Home again
                         startpos = [
@@ -390,6 +408,48 @@ class Homing:
                             raise self.printer.command_error(
                                 "Early homing trigger on second home!"
                             )
+
+                        if repeat is not None:
+                            # Compare only equal-speed touches. The first fast
+                            # home is intentionally excluded from the samples.
+                            def counts(move):
+                                return {sp.stepper_name: sp.trig_pos
+                                        for sp in move.stepper_positions}
+
+                            distances = {
+                                sp.stepper_name: sp.stepper.get_step_dist()
+                                for sp in hmove.stepper_positions
+                            }
+                            readings = [counts(hmove)]
+                            for attempt in range(repeat.retries + 1):
+                                while len(readings) < repeat.samples:
+                                    self.toolhead.move(retractpos, hi.retract_speed)
+                                    if repeat.second_homing_before_delay:
+                                        self.toolhead.dwell(repeat.second_homing_before_delay)
+                                        self.toolhead.wait_moves()
+                                    self.toolhead.set_position(startpos)
+                                    self._reset_endstop_states(endstops)
+                                    hmove = HomingMove(
+                                        self.printer, endstops, self.toolhead, self.gcmd
+                                    )
+                                    hmove.homing_move(homepos, hi.second_homing_speed)
+                                    if hmove.check_no_movement() is not None:
+                                        raise self.printer.command_error(
+                                            "Endstop still triggered during repeatability test"
+                                        )
+                                    readings.append(counts(hmove))
+                                try:
+                                    passed = repeat.record(homing_axes, attempt + 1,
+                                                           readings, distances)
+                                except ValueError as exc:
+                                    raise self.printer.command_error(str(exc))
+                                if passed:
+                                    break
+                                readings = []
+                            else:
+                                raise self.printer.command_error(
+                                    "Homing repeatability tolerance exceeded"
+                                )
 
                         if hi.use_sensorless_homing and hi.retract_dist:
                             # Retract (again)
