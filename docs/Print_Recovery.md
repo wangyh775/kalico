@@ -66,15 +66,35 @@ salvage; never blindly replay a consumed checkpoint.
 
 ## Unexpected faults
 
-Shutdown clock conversion and bounded direct G0/G1 planned-time history
-provide candidate boundaries around a fault. They do not prove that
-steps were emitted, servo positions reached, or material deposited.
-Different MCUs can stop at different times. Macros and arbitrary motion
-commands are not fully mapped. Only HOLD is resumable; abrupt shutdowns,
-communication loss, and unclean host exits must not use a guessed
-offset. Further work: multi-MCU snapshots, trajectory reconstruction,
-safe Z reference backend, macro/runtime-state adapters, fault classification,
-integration tests and physical fault injection.
+The optional toolhead observer attaches SD provenance when a Move is
+queued, before lookahead can flush it. It stores a bounded history of
+actual planned segments, including transformed XYZ and nominal E,
+start/end times, acceleration, cruise and deceleration durations and
+speeds. A single source line can produce several segments (e.g. mesh
+splitting). Source metadata is diagnostic, not a guarantee that a
+macro, async move, or partially dispatched command is replayable.
+
+On Shutdown, fault_location identifies a retained nominal segment,
+its distance fraction, nominal position and remaining distance.
+A gap, missing clock or expired history does not yield an invented
+position. Each reporting MCU has a separate timestamp and estimate in
+mcu_reports; configured_mcus includes MCUs that may not report.
+Historical stepcompress pulse counts are recorded only if a retained
+compressed run covers the requested clock. These are planned pulses,
+not execution acknowledgements or encoder readings. A communication
+loss may provide no useful clock. The first fault is retained even if
+later MCU reports arrive. Unexpected faults remain diagnostic_only.
+
+PRINT_RECOVERY_CHECK can verify the file digest after an unexpected
+fault even without an explicit barrier. It does not authorize recovery.
+The journal is retained after SD EOF until the host lookahead is empty
+and the estimated print clock has passed the queued motion; this is not
+proof of successful material deposition.
+
+Future work: firmware execution snapshots, validated multi-MCU clock
+and actual pulse bounds, safe Z-reference backend, residual toolpath
+generation with extrusion-state reconciliation, and machine tests.
+Never resume an abrupt shutdown from an estimated position alone.
 
 ## Unit tests
 
@@ -83,5 +103,6 @@ python3 -m unittest discover -s test/print_recovery -v
 ```
 
 Test journal durability, hash mutation, boundary lookup, disabled resume,
-and stale authorization guard. No physical accuracy or integration
+stale authorization guard, trapezoid interpolation, time gaps, and source
+provenance before lookahead flush. No physical accuracy or integration
 guarantee is established by these tests.
