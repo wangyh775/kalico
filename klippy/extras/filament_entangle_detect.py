@@ -3,8 +3,8 @@
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import logging
 import math
-from . import print_task_config, pulse_counter
 
+from . import print_task_config, pulse_counter
 
 CHECK_ENTANGLE_INTERVAL                     = 0.1
 ENTANGLE_DETECT_LENGTH_DEFAULT              = 6.0
