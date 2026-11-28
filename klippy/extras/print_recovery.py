@@ -63,6 +63,36 @@ def planned_bounds(history, print_time):
             'after': history[index] if index < len(history) else None}
 
 
+def locate_segment(history, print_time):
+    """Locate a nominal trapezoid segment without claiming execution."""
+    bounds = planned_bounds(history, print_time)
+    segment = bounds["after"]
+    if segment is None or print_time is None:
+        return {"kind": "outside_retained_history", "bounds": bounds}
+    start = segment["planned_start"]
+    if print_time < start:
+        return {"kind": "gap_or_untracked", "bounds": bounds}
+    t = print_time - start
+    ta, tc, td = segment["durations"]
+    v0, vc, ve = segment["velocities"]
+    accel = segment["acceleration"]
+    if t <= ta:
+        distance = v0 * t + .5 * accel * t * t
+    elif t <= ta + tc:
+        distance = .5 * (v0 + vc) * ta + vc * (t - ta)
+    else:
+        dt = min(td, t - ta - tc)
+        distance = (.5 * (v0 + vc) * ta + vc * tc
+                    + vc * dt - .5 * accel * dt * dt)
+    fraction = min(1., max(0., distance / segment["distance"]))
+    position = [a + (b-a) * fraction
+                for a, b in zip(segment["start_position"], segment["end_position"])]
+    return {"kind": "planned_segment_only", "segment": segment,
+            "fraction": fraction, "nominal_position": position,
+            "remaining_distance": segment["distance"] * (1. - fraction),
+            "bounds": bounds}
+
+
 class PrintRecovery:
     def __init__(self, config):
         self.printer = config.get_printer()
@@ -84,6 +114,8 @@ class PrintRecovery:
         self.generation = 0
         self.sequence = 0
         self.candidate = None
+        self.motion_errors = 0
+        self.mcu_reports = {}
         self.history = collections.deque(maxlen=config.getint(
             'motion_history_size', 4096, minval=128, maxval=32768))
         self.durable = None
@@ -126,7 +158,8 @@ class PrintRecovery:
             ("print_stats:error_printing", self._error),
             ("klippy:analyze_shutdown", self._shutdown),
             ("klippy:disconnect", self._disconnect),
-            ("virtual_sdcard:recovery_line", self._line),
+            ("klippy:ready", self._ready),
+            ("mcu:recovery_shutdown_report", self._mcu_report),
             ("virtual_sdcard:recovery_error", self._dispatch_error),
             ("virtual_sdcard:recovery_before_resume", self._before_resume),
         ):
@@ -135,6 +168,9 @@ class PrintRecovery:
             self.gcode.register_command("PRINT_RECOVERY_" + name,
                                         getattr(self, "cmd_" + name),
                                         name == "STATUS")
+
+    def _ready(self):
+        self.printer.lookup_object('toolhead').recovery_tracker = self
 
     def _writer(self):
         hashed_job, digest, hash_error = None, None, None
@@ -212,6 +248,8 @@ class PrintRecovery:
         self.frozen = False
         self.candidate = None
         self.history.clear()
+        self.mcu_reports = {}
+        self.motion_errors = 0
         path = self.sd.file_path()
         if not path:
             self.active = False
@@ -228,33 +266,44 @@ class PrintRecovery:
             self.active = False
             logging.exception("Print recovery start failed")
 
-    def _line(self, offset, line):
-        # This hook runs after dispatch, not after physical execution.
+    def note_queued_move(self, move):
+        # Attach provenance before lookahead can synchronously flush this move.
         if not self.active or self.frozen:
             return
-        # Track direct linear moves only; macros and other commands are not
-        # certified by this observation. Avoid callbacks on slicer comments.
-        command = line.split(';', 1)[0].strip().upper().split()
-        if not command or command[0] not in ('G0', 'G1'):
+        try:
+            source = None
+            if self.sd.is_cmd_from_sd() and self.sd.recovery_source_line:
+                line = self.sd.recovery_source_line
+                source = dict(start_offset=self.sd.file_position,
+                              next_offset=self.sd.get_file_position(),
+                              command=line[:256],
+                              direct_linear=line.split(';', 1)[0].strip()
+                              .upper().split()[:1] in (['G0'], ['G1']))
+            move.recovery_source = (self.generation, source)
+        except Exception:
+            self.motion_errors += 1
+            logging.exception("Recovery move provenance failed")
+
+    def note_planned_move(self, move, start_time, end_time):
+        if not self.active or self.frozen:
             return
         try:
+            generation, source = getattr(move, 'recovery_source', (-1, None))
+            if generation != self.generation:
+                source = None
             self.sequence += 1
-            seq, generation = self.sequence, self.generation
-            tool = self.printer.lookup_object("toolhead")
-            gm = self.printer.lookup_object("gcode_move")
-            position = list(gm.last_position)
-            def planned(print_time):
-                if (self.active and not self.frozen
-                        and generation == self.generation):
-                    if self.candidate and seq < self.candidate["sequence"]:
-                        return
-                    self.candidate = dict(offset=offset, sequence=seq,
-                                          planned_end=print_time,
-                                          position=position)
-                    self.history.append(self.candidate)
-            tool.register_lookahead_callback(planned)
+            self.candidate = dict(
+                sequence=self.sequence, source=source,
+                offset=source['next_offset'] if source else None,
+                planned_start=start_time, planned_end=end_time,
+                start_position=list(move.start_pos), end_position=list(move.end_pos),
+                durations=[move.accel_t, move.cruise_t, move.decel_t],
+                velocities=[move.start_v, move.cruise_v, move.end_v],
+                acceleration=move.accel, distance=move.move_d)
+            self.history.append(self.candidate)
         except Exception:
-            logging.exception("Print recovery line tracking failed")
+            self.motion_errors += 1
+            logging.exception("Recovery planned segment tracking failed")
 
     def _tick(self, eventtime):
         if not self.active or self.frozen or self.record.get('state') == 'held':
@@ -267,8 +316,9 @@ class PrintRecovery:
                 dispatched_offset=self.sd.file_position,
                 estimated_print_time=status["estimated_print_time"],
                 latest_planned=self.candidate,
-                planned_bounds=planned_bounds(list(self.history),
-                                              status["estimated_print_time"]))
+                motion_errors=self.motion_errors,
+                planned_location=locate_segment(list(self.history),
+                                                status["estimated_print_time"]))
             self._publish(record)
         except Exception:
             logging.exception("Print recovery sampling failed")
@@ -316,7 +366,34 @@ class PrintRecovery:
                       shutdown_print_time=print_time,
                       dispatched_offset=self.sd.file_position,
                       latest_planned=self.candidate,
-                      fault_bounds=planned_bounds(list(self.history), print_time))
+                      fault_bounds=planned_bounds(list(self.history), print_time),
+                      fault_location=locate_segment(list(self.history), print_time),
+                      motion_errors=self.motion_errors,
+                      recovery_grade="diagnostic_only")
+        self._publish(record)
+        if mcu_name is not None:
+            self._mcu_report(details)
+
+    def _mcu_report(self, details):
+        # Late MCU reports are kept separately; no assumption of simultaneous stop.
+        if not self.active or not self.record or self.record.get("state") != "interrupted":
+            return
+        name = details.get("mcu")
+        if name is None or name in self.mcu_reports:
+            return
+        report = dict(reason=str(details.get("reason", "")),
+                      clock=details.get("shutdown_clock"), print_time=None)
+        try:
+            for _, mcu in self.printer.lookup_objects("mcu"):
+                if mcu.get_name() == name and report["clock"] is not None:
+                    report["print_time"] = mcu.clock_to_print_time(report["clock"])
+                    break
+            report["location"] = locate_segment(list(self.history), report["print_time"])
+        except Exception:
+            logging.exception("Recovery MCU diagnostic failed")
+        self.mcu_reports[name] = report
+        record = dict(self.record, mcu_reports=dict(self.mcu_reports),
+                      configured_mcus=[m.get_name() for _, m in self.printer.lookup_objects("mcu")])
         self._publish(record)
 
     def _disconnect(self):
@@ -418,24 +495,28 @@ class PrintRecovery:
                 record.get("revision") != self.record.get("revision") or
                 record.get("state") not in ("held", "interrupted", "tracking")):
             raise gcmd.error("No readable durable recovery record")
-        if not record.get("sha256") or not record.get("checkpoint"):
-            raise gcmd.error("Missing source digest or explicit checkpoint")
+        if not record.get("sha256"):
+            raise gcmd.error("Missing source digest")
+        if record.get("state") == "held" and not record.get("checkpoint"):
+            raise gcmd.error("Missing explicit checkpoint")
         self.checking = True
         self.check_result = None
         def verify():
             try:
                 identity = file_identity(os.stat(record["filename"]))
                 digest = hash_file(record["filename"], identity)
-                offset = record["checkpoint"]["offset"]
+                checkpoint = record.get("checkpoint")
+                offset = checkpoint["offset"] if checkpoint else None
                 with open(record["filename"], "rb") as stream:
                     if file_identity(os.fstat(stream.fileno())) != identity:
                         raise ValueError("File changed after hashing")
                     size = os.fstat(stream.fileno()).st_size
-                    if not 0 < offset < size:
-                        raise ValueError("Checkpoint offset outside file")
-                    stream.seek(offset - 1)
-                    if stream.read(1) != b"\n":
-                        raise ValueError("Checkpoint is not a line boundary")
+                    if offset is not None:
+                        if not 0 < offset < size:
+                            raise ValueError("Checkpoint offset outside file")
+                        stream.seek(offset - 1)
+                        if stream.read(1) != b"\n":
+                            raise ValueError("Checkpoint is not a line boundary")
                 if digest != record["sha256"]:
                     raise ValueError("G-code SHA-256 mismatch")
                 result = dict(file_verified=True, offset=offset,
