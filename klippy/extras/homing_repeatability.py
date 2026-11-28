@@ -1,4 +1,7 @@
-# Repeated same-speed endstop homing validation, inspired by Snapmaker U1.
+# Repeated endstop homing validation; trigger tolerance expression ported from
+# Snapmaker/u1-klipper klippy/extras/homing.py, blob 737d2e77751892919b91c3dd89de552392aef5a3.
+# Original homing implementation copyright (C) 2016-2021 Kevin O'Connor.
+# Snapmaker contributors' modifications retained in the sampling expression.
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import json
 import math
@@ -14,7 +17,9 @@ def trigger_spans(samples, distances):
         counts = [s[name] for s in samples]
         if any(not isinstance(n, int) for n in counts):
             raise ValueError("Invalid trigger count")
-        result[name] = (max(counts) - min(counts)) * dist
+        trigger_mcu_stpes, step_dit = counts, dist
+        distance_diff = abs(max(trigger_mcu_stpes) - min(trigger_mcu_stpes))*step_dit
+        result[name] = distance_diff
     return result
 
 
@@ -31,6 +36,8 @@ class HomingRepeatability:
         self.samples = config.getint("samples", 3, minval=2, maxval=5)
         self.tolerance = config.getfloat("tolerance", .02, above=0.)
         self.retries = config.getint("retries", 0, minval=0, maxval=3)
+        self.second_homing_before_delay = config.getfloat(
+            'second_homing_before_delay', 0., minval=0., maxval=5.)
         self.last_result = None
         gcode = self.printer.lookup_object("gcode")
         gcode.register_command("GET_HOMING_REPEATABILITY", self.cmd_GET)
