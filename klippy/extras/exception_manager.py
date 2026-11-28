@@ -6,8 +6,8 @@
 
 # Ported from Snapmaker/u1-klipper, klippy/exception_manager.py
 # Upstream blob: 6b5be5cd575181f8f6eebaa6d868b3ed0e58c388
-import logging
 import copy
+import logging
 
 EXCEPTION_PERSISTENT_FILE = 'exception_persistent.json'
 
