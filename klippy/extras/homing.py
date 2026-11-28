@@ -373,6 +373,9 @@ class Homing:
                         hp - ad * retract_r for hp, ad in zip(homepos, axes_d)
                     ]
                     self.toolhead.move(retractpos, hi.retract_speed)
+                    if repeat is not None and repeat.second_homing_before_delay:
+                        self.toolhead.dwell(repeat.second_homing_before_delay)
+                        self.toolhead.wait_moves()
                     if not hi.use_sensorless_homing or needs_rehome:
                         # Home again
                         startpos = [
@@ -418,6 +421,9 @@ class Homing:
                             for attempt in range(repeat.retries + 1):
                                 while len(readings) < repeat.samples:
                                     self.toolhead.move(retractpos, hi.retract_speed)
+                                    if repeat.second_homing_before_delay:
+                                        self.toolhead.dwell(repeat.second_homing_before_delay)
+                                        self.toolhead.wait_moves()
                                     self.toolhead.set_position(startpos)
                                     self._reset_endstop_states(endstops)
                                     hmove = HomingMove(
