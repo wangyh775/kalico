@@ -6,6 +6,7 @@
 import logging
 import math
 
+from ..mcu import MCU_endstop
 from .danger_options import get_danger_options
 
 HOMING_START_DELAY = 0.001
@@ -337,7 +338,8 @@ class Homing:
             repeat = self.printer.lookup_object("homing_repeatability", None)
             if repeat is not None and repeat.applies(homing_axes):
                 if (homing_axes not in ("x", "y") or len(rails) != 1
-                        or hi.use_sensorless_homing or hi.retract_dist <= 0.):
+                        or hi.use_sensorless_homing or hi.retract_dist <= 0.
+                        or not all(isinstance(es, MCU_endstop) for es, _ in endstops)):
                     raise self.printer.command_error(
                         "Repeatability requires one XY rail, physical endstop "
                         "and positive homing_retract_dist"
@@ -427,8 +429,12 @@ class Homing:
                                             "Endstop still triggered during repeatability test"
                                         )
                                     readings.append(counts(hmove))
-                                if repeat.record(homing_axes, attempt + 1,
-                                                 readings, distances):
+                                try:
+                                    passed = repeat.record(homing_axes, attempt + 1,
+                                                           readings, distances)
+                                except ValueError as exc:
+                                    raise self.printer.command_error(str(exc))
+                                if passed:
                                     break
                                 readings = []
                             else:
