@@ -249,6 +249,7 @@ class ToolHead:
         self.reactor = self.printer.get_reactor()
         self.mcu = self.printer.lookup_object("mcu")
 
+        self.recovery_tracker = None
         self.lookahead = LookAheadQueue()
         self.lookahead.set_flush_time(BUFFER_TIME_HIGH)
         self.commanded_pos = [0.0, 0.0, 0.0, 0.0]
@@ -374,6 +375,7 @@ class ToolHead:
         next_move_time = self.print_time
         with self.reactor.assert_no_pause():
             for move in moves:
+                move_start_time = next_move_time
                 if move.is_kinematic_move:
                     self.trapq_append(
                         self.trapq,
@@ -397,6 +399,9 @@ class ToolHead:
                 next_move_time = (
                     next_move_time + move.accel_t + move.cruise_t + move.decel_t
                 )
+                if self.recovery_tracker is not None:
+                    self.recovery_tracker.note_planned_move(
+                        move, move_start_time, next_move_time)
                 for cb in move.timing_callbacks:
                     cb(next_move_time)
         # Generate steps for moves
@@ -509,6 +514,8 @@ class ToolHead:
         for e_index, ea in enumerate(self.extra_axes):
             if move.axes_d[e_index + 3]:
                 ea.check_move(move, e_index + 3)
+        if self.recovery_tracker is not None:
+            self.recovery_tracker.note_queued_move(move)
         self.commanded_pos[:] = move.end_pos
         want_flush = self.lookahead.add_move(move)
         if want_flush:
