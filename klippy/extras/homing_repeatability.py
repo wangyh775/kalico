@@ -5,13 +5,15 @@ import math
 
 
 def trigger_spans(samples, distances):
-    if not samples or any(set(s) != set(distances) for s in samples):
+    if not samples or not distances or any(set(s) != set(distances) for s in samples):
         raise ValueError("Homing sample stepper set changed")
     result = {}
     for name, dist in distances.items():
         if not math.isfinite(dist) or dist <= 0.:
             raise ValueError("Invalid step distance")
         counts = [s[name] for s in samples]
+        if any(not isinstance(n, int) for n in counts):
+            raise ValueError("Invalid trigger count")
         result[name] = (max(counts) - min(counts)) * dist
     return result
 
@@ -20,12 +22,12 @@ class HomingRepeatability:
     def __init__(self, config):
         self.printer = config.get_printer()
         self.axes = config.get("axes", "xy").lower()
-        if not self.axes or any(a not in "xyz" for a in self.axes):
-            raise config.error("axes must contain only x, y or z")
+        if not self.axes or any(a not in "xy" for a in self.axes):
+            raise config.error("axes must contain only x or y")
         # Only Cartesian independent linear rails are supported in this port.
         kin = config.getsection("printer").get("kinematics")
-        if kin != "cartesian":
-            raise config.error("homing_repeatability requires cartesian kinematics")
+        if kin != "cartesian" or config.has_section("dual_carriage"):
+            raise config.error("homing_repeatability requires cartesian kinematics without dual carriage")
         self.samples = config.getint("samples", 3, minval=2, maxval=5)
         self.tolerance = config.getfloat("tolerance", .02, above=0.)
         self.retries = config.getint("retries", 0, minval=0, maxval=3)
