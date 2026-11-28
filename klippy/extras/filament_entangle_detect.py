@@ -3,7 +3,8 @@
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import logging
 import math
-from . import pulse_counter, print_task_config
+from . import print_task_config, pulse_counter
+
 
 CHECK_ENTANGLE_INTERVAL                     = 0.1
 ENTANGLE_DETECT_LENGTH_DEFAULT              = 6.0
@@ -170,21 +171,21 @@ class FilamentEntangleDetect:
             dest_delta_count = int(delta_position / (self.detection_length * self.config['detect_factor'] * global_detect_sen))
             is_tangled = False
             if self._is_factory_mode:
-                if check_wheel_counts == True:
+                if check_wheel_counts:
                     if delta_count < dest_delta_count:
                         is_tangled = True
-                if check_wheel_2_counts == True:
+                if check_wheel_2_counts:
                     if delta_count_2 < dest_delta_count:
                         is_tangled = True
             else:
-                if check_wheel_counts == True and check_wheel_2_counts == True:
+                if check_wheel_counts and check_wheel_2_counts:
                     if delta_count < dest_delta_count and delta_count_2 < dest_delta_count:
                         is_tangled = True
                 else:
-                    if check_wheel_counts == True:
+                    if check_wheel_counts:
                         if delta_count < dest_delta_count:
                             is_tangled = True
-                    if check_wheel_2_counts == True:
+                    if check_wheel_2_counts:
                         if delta_count_2 < dest_delta_count:
                             is_tangled = True
 
