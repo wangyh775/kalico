@@ -1,4 +1,4 @@
-name: U1-inspired machine control tests
+name: U1 source port tests
 on:
   pull_request:
     paths:
@@ -7,7 +7,8 @@ on:
       - 'klippy/extras/homing_repeatability.py'
       - 'klippy/extras/homing.py'
       - 'klippy/extras/pressure_advance_advisor.py'
-      - 'klippy/extras/filament_supply_diagnostics.py'
+      - 'klippy/extras/filament_entangle_detect.py'
+      - 'klippy/extras/exception_manager.py'
       - 'test/u1_machine_control/**'
       - '.github/workflows/u1-machine-control-tests.yml'
   push:
@@ -20,7 +21,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install original PA numerical dependency
+        run: python -m pip install numpy
       - name: Compile
-        run: python3 -m py_compile klippy/extras/{machine_state_manager,print_task_config,homing_repeatability,homing,pressure_advance_advisor,filament_supply_diagnostics}.py test/u1_machine_control/test_modules.py
+        run: python3 -m py_compile klippy/extras/{machine_state_manager,print_task_config,homing_repeatability,homing,pressure_advance_advisor,filament_entangle_detect,exception_manager}.py test/u1_machine_control/test_modules.py
       - name: Unit tests
         run: python3 -m unittest discover -s test/u1_machine_control -v
