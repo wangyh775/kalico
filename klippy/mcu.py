@@ -1036,15 +1036,22 @@ class MCUConnectHelper:
         if shutdown_clock is not None:
             shutdown_clock = self._mcu.clock32_to_clock64(shutdown_clock)
         event_type = params["#name"]
-        self._printer.invoke_async_shutdown(
-            "MCU shutdown",
-            {
-                "reason": msg,
-                "mcu": self._name,
-                "event_type": event_type,
-                "shutdown_clock": shutdown_clock,
-            },
-        )
+        details = {
+            "reason": msg,
+            "mcu": self._name,
+            "event_type": event_type,
+            "shutdown_clock": shutdown_clock,
+        }
+        self._printer.invoke_async_shutdown("MCU shutdown", details)
+        # A subsequent MCU may report after the printer is already shut down.
+        # Keep this diagnostic separate from the safety shutdown path.
+        def recovery_report(eventtime):
+            try:
+                self._printer.send_event("mcu:recovery_shutdown_report", details)
+            except Exception:
+                logging.exception("Recovery MCU report failed")
+
+        self._reactor.register_async_callback(recovery_report)
 
     def _handle_starting(self, params):
         if not self._is_shutdown and not self._mcu.is_non_critical:
