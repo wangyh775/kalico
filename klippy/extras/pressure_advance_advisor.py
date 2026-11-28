@@ -4,7 +4,9 @@
 import json
 import logging
 import math
+
 import numpy as np
+
 
 ABORT_REASON_OUT_OF_RANGE = 'out_of_range'
 
