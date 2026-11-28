@@ -335,7 +335,10 @@ class Homing:
             # Perform first home
             endstops = [es for rail in rails for es in rail.get_endstops()]
             hi = rails[0].get_homing_info()
-            repeat = self.printer.lookup_object("homing_repeatability", None)
+            repeat = (
+                self.printer.lookup_object("homing_repeatability", None)
+                if homing_axes in ("x", "y") else None
+            )
             if repeat is not None and repeat.applies(homing_axes):
                 if (homing_axes not in ("x", "y") or len(rails) != 1
                         or hi.use_sensorless_homing or hi.retract_dist <= 0.
