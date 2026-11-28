@@ -1,12 +1,16 @@
 # Experimental host-side print recovery journal.
 # This file may be distributed under the terms of the GNU GPLv3 license.
+import bisect
+import collections
 import copy
+import hashlib
 import json
 import logging
 import os
 import tempfile
 import threading
 import time
+import uuid
 
 
 def write_atomic(path, record):
@@ -28,6 +32,35 @@ def write_atomic(path, record):
             os.unlink(tmp)
 
 
+def file_identity(stat):
+    return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns,
+            stat.st_ctime_ns]
+
+
+def hash_file(path, expected=None):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as stream:
+        before = file_identity(os.fstat(stream.fileno()))
+        if expected is not None and before != expected:
+            raise ValueError('G-code file identity changed')
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+        if before != file_identity(os.fstat(stream.fileno())):
+            raise ValueError('G-code file changed during hashing')
+    if before != file_identity(os.stat(path)):
+        raise ValueError('G-code file replaced during hashing')
+    return digest.hexdigest()
+
+
+def planned_bounds(history, print_time):
+    # These are planned-time candidates, never proof of completed motion.
+    if print_time is None or not history:
+        return {'before': None, 'after': None}
+    index = bisect.bisect_right([m['planned_end'] for m in history], print_time)
+    return {'before': history[index - 1] if index else None,
+            'after': history[index] if index < len(history) else None}
+
+
 class PrintRecovery:
     def __init__(self, config):
         self.printer = config.get_printer()
@@ -44,6 +77,11 @@ class PrintRecovery:
         self.generation = 0
         self.sequence = 0
         self.candidate = None
+        self.history = collections.deque(maxlen=config.getint(
+            'motion_history_size', 4096, minval=128, maxval=32768))
+        self.durable = None
+        self.check_result = None
+        self.checking = False
         self.frozen = False
         self.closed = False
         try:
@@ -51,6 +89,10 @@ class PrintRecovery:
                 self.record = json.load(stream)
             if not isinstance(self.record, dict) or self.record.get("version") != 1:
                 raise ValueError("invalid recovery journal")
+            self.durable = self.record
+            if self.record.get("state") == "tracking":
+                self.record = dict(self.record, state="interrupted",
+                                   fault="Previous host session ended without final record")
         except FileNotFoundError:
             pass
         except Exception:
@@ -69,13 +111,16 @@ class PrintRecovery:
             ("klippy:analyze_shutdown", self._shutdown),
             ("klippy:disconnect", self._disconnect),
             ("virtual_sdcard:recovery_line", self._line),
+            ("virtual_sdcard:recovery_error", self._dispatch_error),
         ):
             self.printer.register_event_handler(event, handler)
-        for name in ("STATUS", "SAVE", "DISCARD"):
+        for name in ("STATUS", "SAVE", "HOLD", "CHECK", "DISCARD"):
             self.gcode.register_command("PRINT_RECOVERY_" + name,
-                                        getattr(self, "cmd_" + name))
+                                        getattr(self, "cmd_" + name),
+                                        name == "STATUS")
 
     def _writer(self):
+        hashed_job, digest, hash_error = None, None, None
         while True:
             with self.cv:
                 while self.pending is None and not self.closed:
@@ -85,8 +130,19 @@ class PrintRecovery:
                 record = self.pending
                 self.pending = None
             try:
+                job = record.get('job_id')
+                if job and job != hashed_job:
+                    hashed_job, digest, hash_error = job, None, None
+                    try:
+                        digest = hash_file(record['filename'], record['file_identity'])
+                    except (OSError, ValueError) as exc:
+                        hash_error = str(exc)
+                if job:
+                    record['sha256'] = digest
+                    record['hash_error'] = hash_error
                 write_atomic(self.path, record)
                 with self.cv:
+                    self.durable = record
                     self.write_error = None
             except Exception as exc:
                 logging.exception("Print recovery journal write failed")
@@ -95,17 +151,26 @@ class PrintRecovery:
 
     def _publish(self, record):
         self.record = record
+        self.check_result = None
         with self.cv:
             self.pending = copy.deepcopy(record)
             self.cv.notify()
 
     def _start(self):
         if self.active:
+            if self.frozen or self.record.get('state') == 'held':
+                self.frozen = False
+                self.history.clear()
+                self.candidate = None
+                self.generation += 1
+                self._publish(dict(self.record, state='tracking', checkpoint=None))
+                self.reactor.update_timer(self.timer, self.reactor.NOW)
             return
         self.generation += 1
         self.active = True
         self.frozen = False
         self.candidate = None
+        self.history.clear()
         path = self.sd.file_path()
         if not path:
             self.active = False
@@ -113,6 +178,8 @@ class PrintRecovery:
         try:
             st = os.fstat(self.sd.current_file.fileno())
             self._publish(dict(version=1, state="tracking", filename=path,
+                               job_id=uuid.uuid4().hex,
+                               file_identity=file_identity(st),
                                file_size=st.st_size, mtime_ns=st.st_mtime_ns,
                                checkpoint=None, observed=None))
             self.reactor.update_timer(self.timer, self.reactor.NOW)
@@ -143,6 +210,7 @@ class PrintRecovery:
                     self.candidate = dict(offset=offset, sequence=seq,
                                           planned_end=print_time,
                                           position=position)
+                    self.history.append(self.candidate)
             tool.register_lookahead_callback(planned)
         except Exception:
             logging.exception("Print recovery line tracking failed")
@@ -157,7 +225,9 @@ class PrintRecovery:
             record["observed"] = dict(
                 dispatched_offset=self.sd.file_position,
                 estimated_print_time=status["estimated_print_time"],
-                latest_planned=self.candidate)
+                latest_planned=self.candidate,
+                planned_bounds=planned_bounds(list(self.history),
+                                              status["estimated_print_time"]))
             self._publish(record)
         except Exception:
             logging.exception("Print recovery sampling failed")
@@ -174,6 +244,11 @@ class PrintRecovery:
         self.reactor.update_timer(self.timer, self.reactor.NEVER)
         self._publish(dict(version=1, state="discarded"))
 
+    def _dispatch_error(self, msg):
+        if self.active:
+            self.sd.must_pause_work = True
+            self._shutdown("G-code execution error", {"reason": str(msg)})
+
     def _error(self):
         self._shutdown("G-code execution error", {})
 
@@ -182,14 +257,29 @@ class PrintRecovery:
             return
         self.frozen = True
         record = dict(self.record)
+        clock = details.get("shutdown_clock")
+        mcu_name = details.get("mcu")
+        print_time = None
+        if clock is not None and mcu_name is not None:
+            try:
+                for _, mcu in self.printer.lookup_objects("mcu"):
+                    if mcu.get_name() == mcu_name:
+                        print_time = mcu.clock_to_print_time(clock)
+                        break
+            except Exception:
+                logging.exception("Recovery shutdown clock conversion failed")
         record.update(state="interrupted", fault=str(msg),
                       fault_time=time.time(),
+                      fault_reason=str(details.get("reason", "")),
+                      fault_mcu=mcu_name, shutdown_clock=clock,
+                      shutdown_print_time=print_time,
                       dispatched_offset=self.sd.file_position,
-                      latest_planned=self.candidate)
+                      latest_planned=self.candidate,
+                      fault_bounds=planned_bounds(list(self.history), print_time))
         self._publish(record)
 
     def _disconnect(self):
-        if self.active and not self.frozen:
+        if self.active and not self.frozen and self.record.get("state") != "held":
             self._shutdown("Host disconnect", {})
         with self.cv:
             self.closed = True
@@ -197,8 +287,13 @@ class PrintRecovery:
         self.worker.join(timeout=2.)
 
     def get_status(self, eventtime):
-        return dict(record=self.record, active=self.active,
-                    write_error=self.write_error, resume_supported=False)
+        with self.cv:
+            durable = self.durable
+            write_error = self.write_error
+        return dict(record=self.record, durable_record=durable,
+                    active=self.active, checking=self.checking,
+                    check_result=self.check_result,
+                    write_error=write_error, resume_supported=False)
 
     def cmd_STATUS(self, gcmd):
         gcmd.respond_info(json.dumps(self.get_status(self.reactor.monotonic()),
@@ -213,9 +308,21 @@ class PrintRecovery:
         self._publish(dict(version=1, state="discarded"))
 
     def cmd_SAVE(self, gcmd):
-        # Only an explicit line-boundary barrier from the SD stream is valid.
-        if not self.active or self.frozen or not self.sd.is_cmd_from_sd():
+        # Nested macro invocations must not publish a mid-command boundary.
+        if (not self.active or self.frozen or not self.sd.is_cmd_from_sd()
+                or getattr(self.sd, "recovery_source_line", "").split(";", 1)[0].strip().upper()
+                != "PRINT_RECOVERY_SAVE"):
             raise gcmd.error("SAVE must be called directly from an active SD file")
+        self._save_barrier(gcmd, self.sd.get_file_position(), False)
+
+    def cmd_HOLD(self, gcmd):
+        if (not self.active or self.frozen or not self.sd.is_active()
+                or self.sd.is_cmd_from_sd()):
+            raise gcmd.error("HOLD requires an active SD job and external command")
+        self.sd.do_pause()
+        self._save_barrier(gcmd, self.sd.file_position, True)
+
+    def _save_barrier(self, gcmd, offset, hold):
         tool = self.printer.lookup_object("toolhead")
         tool.wait_moves()
         if self.printer.is_shutdown() or self.frozen or not self.active:
@@ -223,7 +330,7 @@ class PrintRecovery:
         gm = self.printer.lookup_object("gcode_move")
         record = dict(self.record)
         record["checkpoint"] = dict(
-            offset=self.sd.get_file_position(),
+            offset=offset,
             position=list(gm.last_position),
             base_position=list(gm.base_position),
             homing_position=list(gm.homing_position),
@@ -233,8 +340,59 @@ class PrintRecovery:
             extrude_factor=gm.extrude_factor,
             toolhead=dict(tool.get_status(self.reactor.monotonic())),
             confidence="host_barrier_only")
+        now = self.reactor.monotonic()
+        runtime = {}
+        for name in ("bed_mesh", "fan", "input_shaper", "print_stats",
+                     tool.get_status(now)["extruder"]):
+            obj = self.printer.lookup_object(name, None)
+            if obj is not None and hasattr(obj, "get_status"):
+                runtime[name] = obj.get_status(now)
+        heaters = self.printer.lookup_object("heaters", None)
+        if heaters is not None:
+            runtime["heaters"] = {name: heaters.lookup_heater(name).get_status(now)
+                                  for name in heaters.get_all_heaters()}
+        record["checkpoint"]["runtime"] = runtime
+        if hold:
+            record["state"] = "held"
+            self.reactor.update_timer(self.timer, self.reactor.NEVER)
         self._publish(record)
-        gcmd.respond_info("Recovery checkpoint queued; not a resume authorization")
+        gcmd.respond_info("Recovery checkpoint queued; wait for durable_record before restart")
+
+    def cmd_CHECK(self, gcmd):
+        if self.sd.is_active() or self.checking:
+            raise gcmd.error("CHECK requires idle SD and no pending check")
+        with self.cv:
+            record = self.durable
+            error = self.write_error
+        if error or not record or record.get("state") not in ("held", "interrupted", "tracking"):
+            raise gcmd.error("No readable durable recovery record")
+        if not record.get("sha256") or not record.get("checkpoint"):
+            raise gcmd.error("Missing source digest or explicit checkpoint")
+        self.checking = True
+        self.check_result = None
+        def verify():
+            try:
+                digest = hash_file(record["filename"])
+                offset = record["checkpoint"]["offset"]
+                with open(record["filename"], "rb") as stream:
+                    size = os.fstat(stream.fileno()).st_size
+                    if not 0 < offset < size:
+                        raise ValueError("Checkpoint offset outside file")
+                    stream.seek(offset - 1)
+                    if stream.read(1) != b"\\n":
+                        raise ValueError("Checkpoint is not a line boundary")
+                if digest != record["sha256"]:
+                    raise ValueError("G-code SHA-256 mismatch")
+                result = dict(file_verified=True, offset=offset)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                result = dict(file_verified=False, error=str(exc))
+            def complete(eventtime):
+                self.checking = False
+                if self.durable is record:
+                    self.check_result = result
+            self.reactor.register_async_callback(complete)
+        threading.Thread(target=verify, daemon=True).start()
+        gcmd.respond_info("File verification queued; see PRINT_RECOVERY_STATUS")
 
 
 def load_config(config):
