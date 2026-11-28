@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Scan SHZK Modbus registers to find actual temperature data."""
-import serial
 import struct
 import time
+
+import serial
+
 
 def modbus_crc(data: bytes) -> bytes:
     crc = 0xFFFF
