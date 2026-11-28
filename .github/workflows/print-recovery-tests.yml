@@ -1,0 +1,24 @@
+name: Print recovery unit tests
+on:
+  pull_request:
+    paths:
+      - 'klippy/extras/print_recovery.py'
+      - 'klippy/extras/virtual_sdcard.py'
+      - 'klippy/toolhead.py'
+      - 'klippy/mcu.py'
+      - 'test/print_recovery/**'
+      - '.github/workflows/print-recovery-tests.yml'
+  push:
+    branches:
+      - 'feat/print-recovery-v0.1'
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile
+        run: python3 -m py_compile klippy/extras/print_recovery.py klippy/extras/virtual_sdcard.py klippy/toolhead.py klippy/mcu.py test/print_recovery/test_journal.py
+      - name: Unit tests
+        run: python3 -m unittest discover -s test/print_recovery -v
