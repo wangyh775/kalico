@@ -120,9 +120,14 @@ class PrintRecovery:
             self.active = False
             logging.exception("Print recovery start failed")
 
-    def _line(self, offset):
+    def _line(self, offset, line):
         # This hook runs after dispatch, not after physical execution.
         if not self.active or self.frozen:
+            return
+        # Track direct linear moves only; macros and other commands are not
+        # certified by this observation. Avoid callbacks on slicer comments.
+        command = line.split(';', 1)[0].strip().upper().split()
+        if not command or command[0] not in ('G0', 'G1'):
             return
         try:
             self.sequence += 1
@@ -133,6 +138,8 @@ class PrintRecovery:
             def planned(print_time):
                 if (self.active and not self.frozen
                         and generation == self.generation):
+                    if self.candidate and seq < self.candidate["sequence"]:
+                        return
                     self.candidate = dict(offset=offset, sequence=seq,
                                           planned_end=print_time,
                                           position=position)
@@ -157,7 +164,9 @@ class PrintRecovery:
         return eventtime + self.interval
 
     def _finish(self):
-        if not self.active and not self.frozen:
+        if not self.active and not self.frozen and (
+            not self.record or self.record.get("state") == "discarded"
+        ):
             return
         self.active = self.frozen = False
         self.generation += 1
@@ -196,8 +205,11 @@ class PrintRecovery:
                                      ensure_ascii=False))
 
     def cmd_DISCARD(self, gcmd):
-        if self.active or self.sd.is_active():
-            raise gcmd.error("Cannot discard while a job is loaded")
+        if self.sd.is_active():
+            raise gcmd.error("Cannot discard while a job is running")
+        self.active = self.frozen = False
+        self.generation += 1
+        self.reactor.update_timer(self.timer, self.reactor.NEVER)
         self._publish(dict(version=1, state="discarded"))
 
     def cmd_SAVE(self, gcmd):
@@ -206,7 +218,7 @@ class PrintRecovery:
             raise gcmd.error("SAVE must be called directly from an active SD file")
         tool = self.printer.lookup_object("toolhead")
         tool.wait_moves()
-        if self.printer.is_shutdown() or self.frozen:
+        if self.printer.is_shutdown() or self.frozen or not self.active:
             raise gcmd.error("Interrupted while waiting for moves")
         gm = self.printer.lookup_object("gcode_move")
         record = dict(self.record)
