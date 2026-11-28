@@ -115,6 +115,7 @@ class PrintRecovery:
         self.sequence = 0
         self.candidate = None
         self.motion_errors = 0
+        self.completion_pending = False
         self.mcu_reports = {}
         self.history = collections.deque(maxlen=config.getint(
             'motion_history_size', 4096, minval=128, maxval=32768))
@@ -138,7 +139,7 @@ class PrintRecovery:
                 raise ValueError("invalid recovery journal")
             self.durable = self.record
             self.held_guard = self.record.get('state') == 'held'
-            if self.record.get("state") == "tracking":
+            if self.record.get("state") in ("tracking", "eof_pending"):
                 self.record = dict(self.record, state="interrupted",
                                    fault="Previous host session ended without final record")
         except FileNotFoundError:
@@ -152,7 +153,7 @@ class PrintRecovery:
         self.timer = self.reactor.register_timer(self._tick)
         for event, handler in (
             ("print_stats:start_printing", self._start),
-            ("print_stats:complete_printing", self._finish),
+            ("print_stats:complete_printing", self._complete),
             ("print_stats:cancelled_printing", self._finish),
             ("virtual_sdcard:reset_file", self._finish),
             ("print_stats:error_printing", self._error),
@@ -230,6 +231,8 @@ class PrintRecovery:
             return
         if self.record.get('state') == 'held':
             self._publish(dict(self.record, state='tracking', checkpoint=None))
+            if self.active:
+                self.frozen = True
         self._wait_durable(self.record['revision'])
         self.held_guard = False
 
@@ -248,6 +251,7 @@ class PrintRecovery:
         self.frozen = False
         self.candidate = None
         self.history.clear()
+        self.completion_pending = False
         self.mcu_reports = {}
         self.motion_errors = 0
         path = self.sd.file_path()
@@ -311,6 +315,11 @@ class PrintRecovery:
         try:
             tool = self.printer.lookup_object("toolhead")
             status = tool.get_status(eventtime)
+            if self.completion_pending and not self.printer.is_shutdown():
+                if (tool.lookahead.get_last() is None and
+                        status["estimated_print_time"] >= status["print_time"] + 0.25):
+                    self._finish()
+                    return self.reactor.NEVER
             record = dict(self.record)
             record["observed"] = dict(
                 dispatched_offset=self.sd.file_position,
@@ -319,10 +328,20 @@ class PrintRecovery:
                 motion_errors=self.motion_errors,
                 planned_location=locate_segment(list(self.history),
                                                 status["estimated_print_time"]))
+            if self.completion_pending:
+                record["state"] = "eof_pending"
             self._publish(record)
         except Exception:
             logging.exception("Print recovery sampling failed")
         return eventtime + self.interval
+
+    def _complete(self):
+        # EOF on the host does not mean the MCU queue is empty.
+        if not self.active or self.frozen:
+            return
+        self.completion_pending = True
+        self._publish(dict(self.record, state='eof_pending'))
+        self.reactor.update_timer(self.timer, self.reactor.NOW)
 
     def _finish(self):
         if not self.active and not self.frozen and (
@@ -330,6 +349,7 @@ class PrintRecovery:
         ):
             return
         self.active = self.frozen = False
+        self.completion_pending = False
         self.generation += 1
         self.candidate = None
         self.reactor.update_timer(self.timer, self.reactor.NEVER)
@@ -389,12 +409,46 @@ class PrintRecovery:
                     report["print_time"] = mcu.clock_to_print_time(report["clock"])
                     break
             report["location"] = locate_segment(list(self.history), report["print_time"])
+            if report["print_time"] is not None:
+                report["planned_stepper_samples"] = self._planned_stepper_samples(
+                    name, report["print_time"])
         except Exception:
             logging.exception("Recovery MCU diagnostic failed")
         self.mcu_reports[name] = report
         record = dict(self.record, mcu_reports=dict(self.mcu_reports),
                       configured_mcus=[m.get_name() for _, m in self.printer.lookup_objects("mcu")])
         self._publish(record)
+
+
+    def _planned_stepper_samples(self, mcu_name, print_time):
+        # Historical stepcompress data is planned pulse history, not MCU ACKs.
+        # Report only samples bracketed by a retained compressed step run.
+        tool = self.printer.lookup_object("toolhead")
+        steppers = list(tool.get_kinematics().get_steppers())
+        extruder = self.printer.lookup_object(tool.get_status(
+            self.reactor.monotonic())["extruder"], None)
+        extruder_stepper = getattr(extruder, "extruder_stepper", None)
+        if extruder_stepper is not None:
+            steppers.append(extruder_stepper.stepper)
+        samples = {}
+        for stepper in steppers:
+            mcu = stepper.get_mcu()
+            if mcu.get_name() != mcu_name:
+                continue
+            name = stepper.get_name()
+            try:
+                clock = mcu.print_time_to_clock(print_time)
+                data, count = stepper.dump_steps(1, max(0, clock - 1), clock + 1)
+                if not count or not data[0].first_clock <= clock <= data[0].last_clock:
+                    samples[name] = {"available": False}
+                    continue
+                count = stepper.get_past_mcu_position(print_time)
+                samples[name] = {"available": True, "planned_pulses": count,
+                                 "source": "host_stepcompress"}
+            except Exception:
+                samples[name] = {"available": False}
+                logging.exception("Recovery step history unavailable: %s", name)
+        return samples
 
     def _disconnect(self):
         if self.active and not self.frozen and self.record.get("state") != "held":
@@ -446,7 +500,8 @@ class PrintRecovery:
     def _save_barrier(self, gcmd, offset, hold):
         tool = self.printer.lookup_object("toolhead")
         tool.wait_moves()
-        if self.printer.is_shutdown() or self.frozen or not self.active:
+        if (self.printer.is_shutdown() or self.frozen or not self.active or
+                self.completion_pending or self.sd.current_file is None):
             raise gcmd.error("Interrupted while waiting for moves")
         gm = self.printer.lookup_object("gcode_move")
         record = dict(self.record)
@@ -493,7 +548,7 @@ class PrintRecovery:
             error = self.write_error
         if (error or not record or not self.record or
                 record.get("revision") != self.record.get("revision") or
-                record.get("state") not in ("held", "interrupted", "tracking")):
+                record.get("state") not in ("held", "interrupted", "tracking", "eof_pending")):
             raise gcmd.error("No readable durable recovery record")
         if not record.get("sha256"):
             raise gcmd.error("Missing source digest")
