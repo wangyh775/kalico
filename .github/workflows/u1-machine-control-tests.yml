@@ -1,0 +1,26 @@
+name: U1-inspired machine control tests
+on:
+  pull_request:
+    paths:
+      - 'klippy/extras/machine_state_manager.py'
+      - 'klippy/extras/print_task_config.py'
+      - 'klippy/extras/homing_repeatability.py'
+      - 'klippy/extras/homing.py'
+      - 'klippy/extras/pressure_advance_advisor.py'
+      - 'klippy/extras/filament_supply_diagnostics.py'
+      - 'test/u1_machine_control/**'
+      - '.github/workflows/u1-machine-control-tests.yml'
+  push:
+    branches:
+      - 'feat/u1-inspired-machine-control'
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile
+        run: python3 -m py_compile klippy/extras/{machine_state_manager,print_task_config,homing_repeatability,homing,pressure_advance_advisor,filament_supply_diagnostics}.py test/u1_machine_control/test_modules.py
+      - name: Unit tests
+        run: python3 -m unittest discover -s test/u1_machine_control -v
