@@ -2,10 +2,10 @@
 # Ported from Snapmaker/u1-klipper, klippy/extras/print_task_config.py
 # Upstream blob: 4bb776c22b8620bb58edaabfc1cb6c45ec6a4230
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import logging
-import copy
 import ast
+import copy
 import json
+import logging
 
 # Single-head Kalico adapter. No RFID or vendor feeder dependencies.
 PHYSICAL_EXTRUDER_NUM = 1
