@@ -4,6 +4,7 @@ import bisect
 import collections
 import copy
 import hashlib
+import math
 import json
 import logging
 import os
@@ -69,6 +70,12 @@ class PrintRecovery:
         self.sd = self.printer.load_object(config, "virtual_sdcard")
         self.path = os.path.abspath(os.path.expanduser(config.get("state_file")))
         self.interval = config.getfloat("checkpoint_interval", 5., minval=1.)
+        self.allow_resume = config.getboolean('allow_experimental_resume', False)
+        self.position_tolerance = config.getfloat('position_tolerance', 0.02,
+                                                   above=0., maxval=0.05)
+        self.temperature_tolerance = config.getfloat('temperature_tolerance', 5.,
+                                                      above=0., maxval=10.)
+        self.revision = 0
         self.record = None
         self.pending = None
         self.cv = threading.Condition()
@@ -114,7 +121,7 @@ class PrintRecovery:
             ("virtual_sdcard:recovery_error", self._dispatch_error),
         ):
             self.printer.register_event_handler(event, handler)
-        for name in ("STATUS", "SAVE", "HOLD", "CHECK", "DISCARD"):
+        for name in ("STATUS", "SAVE", "HOLD", "CHECK", "RESUME", "DISCARD"):
             self.gcode.register_command("PRINT_RECOVERY_" + name,
                                         getattr(self, "cmd_" + name),
                                         name == "STATUS")
@@ -150,6 +157,8 @@ class PrintRecovery:
                     self.write_error = str(exc)
 
     def _publish(self, record):
+        self.revision += 1
+        record = dict(record, revision=uuid.uuid4().hex)
         self.record = record
         self.check_result = None
         with self.cv:
@@ -216,7 +225,7 @@ class PrintRecovery:
             logging.exception("Print recovery line tracking failed")
 
     def _tick(self, eventtime):
-        if not self.active or self.frozen:
+        if not self.active or self.frozen or self.record.get('state') == 'held':
             return self.reactor.NEVER
         try:
             tool = self.printer.lookup_object("toolhead")
@@ -293,7 +302,10 @@ class PrintRecovery:
         return dict(record=self.record, durable_record=durable,
                     active=self.active, checking=self.checking,
                     check_result=self.check_result,
-                    write_error=write_error, resume_supported=False)
+                    write_error=write_error,
+                    resume_supported=self.allow_resume,
+                    durable_current=bool(durable and self.record and
+                        durable.get("revision") == self.record.get("revision")))
 
     def cmd_STATUS(self, gcmd):
         gcmd.respond_info(json.dumps(self.get_status(self.reactor.monotonic()),
@@ -352,6 +364,9 @@ class PrintRecovery:
             runtime["heaters"] = {name: heaters.lookup_heater(name).get_status(now)
                                   for name in heaters.get_all_heaters()}
         record["checkpoint"]["runtime"] = runtime
+        config = self.printer.lookup_object("configfile").get_status(now)
+        record["checkpoint"]["config_digest"] = hashlib.sha256(json.dumps(
+            config["config"], sort_keys=True).encode()).hexdigest()
         if hold:
             record["state"] = "held"
             self.reactor.update_timer(self.timer, self.reactor.NEVER)
@@ -364,7 +379,9 @@ class PrintRecovery:
         with self.cv:
             record = self.durable
             error = self.write_error
-        if error or not record or record.get("state") not in ("held", "interrupted", "tracking"):
+        if (error or not record or not self.record or
+                record.get("revision") != self.record.get("revision") or
+                record.get("state") not in ("held", "interrupted", "tracking")):
             raise gcmd.error("No readable durable recovery record")
         if not record.get("sha256") or not record.get("checkpoint"):
             raise gcmd.error("Missing source digest or explicit checkpoint")
@@ -372,27 +389,156 @@ class PrintRecovery:
         self.check_result = None
         def verify():
             try:
-                digest = hash_file(record["filename"])
+                identity = file_identity(os.stat(record["filename"]))
+                digest = hash_file(record["filename"], identity)
                 offset = record["checkpoint"]["offset"]
                 with open(record["filename"], "rb") as stream:
+                    if file_identity(os.fstat(stream.fileno())) != identity:
+                        raise ValueError("File changed after hashing")
                     size = os.fstat(stream.fileno()).st_size
                     if not 0 < offset < size:
                         raise ValueError("Checkpoint offset outside file")
                     stream.seek(offset - 1)
-                    if stream.read(1) != b"\\n":
+                    if stream.read(1) != b"\n":
                         raise ValueError("Checkpoint is not a line boundary")
                 if digest != record["sha256"]:
                     raise ValueError("G-code SHA-256 mismatch")
-                result = dict(file_verified=True, offset=offset)
+                result = dict(file_verified=True, offset=offset,
+                              identity=identity, revision=record.get("revision"))
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 result = dict(file_verified=False, error=str(exc))
             def complete(eventtime):
                 self.checking = False
-                if self.durable is record:
+                if (self.durable is record and self.record and
+                        record.get("revision") == self.record.get("revision")):
                     self.check_result = result
             self.reactor.register_async_callback(complete)
         threading.Thread(target=verify, daemon=True).start()
         gcmd.respond_info("File verification queued; see PRINT_RECOVERY_STATUS")
+
+    def _validate_prepared(self, gcmd, cp):
+        # No homing, heating, movement or coordinate forcing in this module.
+        now = self.reactor.monotonic()
+        tool = self.printer.lookup_object("toolhead")
+        gm = self.printer.lookup_object("gcode_move")
+        st = tool.get_status(now)
+        config = self.printer.lookup_object("configfile").get_status(now)
+        digest = hashlib.sha256(json.dumps(config["config"],
+                                           sort_keys=True).encode()).hexdigest()
+        if digest != cp.get("config_digest") or config.get("save_config_pending"):
+            raise gcmd.error("Printer configuration changed")
+        if not set("xyz").issubset(st.get("homed_axes", "")):
+            raise gcmd.error("All axes must be physically referenced")
+        if len(gm.last_position) != 4 or len(cp["position"]) != 4:
+            raise gcmd.error("Extra axes are not supported")
+        if st["extruder"] != cp["toolhead"]["extruder"]:
+            raise gcmd.error("Active extruder differs")
+        for actual, expected in ((st["position"], cp["toolhead"]["position"]),
+                                 (gm.last_position, cp["position"])):
+            if any(not math.isfinite(a) or not math.isfinite(b)
+                   or abs(a-b) > self.position_tolerance
+                   for a,b in zip(actual[:3], expected[:3])):
+                raise gcmd.error("Prepared XYZ differs from checkpoint")
+        for key in ("max_velocity", "max_accel", "minimum_cruise_ratio",
+                    "square_corner_velocity"):
+            if st[key] != cp["toolhead"][key]:
+                raise gcmd.error("Restore velocity limits first: " + key)
+        runtime = cp["runtime"]
+        for name, keys in (("bed_mesh", ("profile_name", "mesh_min", "mesh_max",
+                                        "probed_matrix", "mesh_matrix")),
+                           ("fan", ("speed",)),
+                           (st["extruder"], ("pressure_advance", "smooth_time"))):
+            obj = self.printer.lookup_object(name, None)
+            if name not in runtime:
+                if obj is not None:
+                    raise gcmd.error("Missing saved state: " + name)
+                continue
+            if obj is None:
+                raise gcmd.error("Missing configured object: " + name)
+            current = obj.get_status(now)
+            for key in keys:
+                if json.dumps(current.get(key)) != json.dumps(runtime[name].get(key)):
+                    raise gcmd.error("Restore " + name + " " + key + " first")
+        heaters = self.printer.lookup_object("heaters", None)
+        saved = runtime.get("heaters", {})
+        if heaters is None or set(heaters.get_all_heaters()) != set(saved):
+            raise gcmd.error("Saved heater set differs")
+        for name, value in saved.items():
+            current = heaters.lookup_heater(name).get_status(now)
+            target = value["target"]
+            if (current["target"] != target or
+                    (target > 0 and abs(current["temperature"] - target) >
+                     self.temperature_tolerance)):
+                raise gcmd.error("Restore and stabilize heater " + name)
+        pause = self.printer.lookup_object("pause_resume", None)
+        if pause is not None and pause.get_status(now)["is_paused"]:
+            raise gcmd.error("Clear ordinary pause before recovery")
+        if self.printer.is_shutdown():
+            raise gcmd.error("Printer is shutdown")
+
+    def cmd_RESUME(self, gcmd):
+        if not self.allow_resume:
+            raise gcmd.error("Experimental resume is disabled")
+        if (self.active or self.sd.is_active() or self.sd.current_file is not None
+                or self.checking or self.printer.is_shutdown()):
+            raise gcmd.error("Resume requires a fresh idle host after restart")
+        if (gcmd.get_int("CONFIRM", 0) != 1 or
+                gcmd.get_int("MACHINE_VERIFIED", 0) != 1):
+            raise gcmd.error("Explicit operator confirmation is required")
+        with self.cv:
+            record, error = self.durable, self.write_error
+        check = self.check_result or {}
+        if (error or not record or record.get("state") != "held"
+                or not self.record or self.record.get("state") != "held"
+                or not check.get("file_verified")
+                or check.get("revision") != record.get("revision")
+                or self.record.get("revision") != record.get("revision")):
+            raise gcmd.error("Only a verified durable HOLD is resumable")
+        cp = record["checkpoint"]
+        source = record["filename"]
+        root = os.path.realpath(self.sd.sdcard_dirname)
+        if os.path.commonpath((root, os.path.realpath(source))) != root:
+            raise gcmd.error("G-code file is outside SD directory")
+        if file_identity(os.stat(source)) != check["identity"]:
+            raise gcmd.error("File changed; run CHECK again")
+        self.printer.lookup_object("toolhead").wait_moves()
+        self._validate_prepared(gcmd, cp)
+        # Consume authorization durably BEFORE opening or dispatching the file.
+        self._publish(dict(record, state="consumed"))
+        revision = self.record["revision"]
+        deadline = self.reactor.monotonic() + 10.
+        while True:
+            with self.cv:
+                durable, error = self.durable, self.write_error
+            if durable and durable.get("revision") == revision and not error:
+                break
+            if error or self.reactor.monotonic() >= deadline or self.printer.is_shutdown():
+                raise gcmd.error("Could not durably consume recovery authorization")
+            self.reactor.pause(self.reactor.monotonic() + 0.05)
+        self._validate_prepared(gcmd, cp)
+        self.sd._load_file(gcmd, os.path.relpath(source, self.sd.sdcard_dirname),
+                           check_subdirs=True)
+        try:
+            if (file_identity(os.fstat(self.sd.current_file.fileno())) !=
+                    check["identity"]):
+                raise gcmd.error("File changed during load")
+            self.sd.file_position = cp["offset"]
+            gm = self.printer.lookup_object("gcode_move")
+            key = "__print_recovery__"
+            gm.saved_states[key] = {k: cp[k] for k in (
+                "base_position", "homing_position", "absolute_coord",
+                "absolute_extrude", "speed", "speed_factor", "extrude_factor")}
+            gm.saved_states[key]["last_position"] = cp["position"]
+            try:
+                self.gcode.run_script_from_command(
+                    "RESTORE_GCODE_STATE NAME=" + key + " MOVE=0")
+            finally:
+                gm.saved_states.pop(key, None)
+            self.sd.do_resume()
+        except Exception:
+            self.sd._reset_file()
+            raise
+        gcmd.respond_info("Resuming verified HOLD at byte %d" % cp["offset"])
 
 
 def load_config(config):
