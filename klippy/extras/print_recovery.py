@@ -3,6 +3,7 @@
 import bisect
 import collections
 import copy
+import fcntl
 import hashlib
 import math
 import json
@@ -75,7 +76,6 @@ class PrintRecovery:
                                                    above=0., maxval=0.05)
         self.temperature_tolerance = config.getfloat('temperature_tolerance', 5.,
                                                       above=0., maxval=10.)
-        self.revision = 0
         self.record = None
         self.pending = None
         self.cv = threading.Condition()
@@ -91,12 +91,21 @@ class PrintRecovery:
         self.checking = False
         self.frozen = False
         self.closed = False
+        self.held_guard = False
+        try:
+            self.lock_stream = open(self.path + '.lock', 'a')
+            fcntl.flock(self.lock_stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if hasattr(self, 'lock_stream'):
+                self.lock_stream.close()
+            raise config.error('Recovery journal unavailable: %s' % exc)
         try:
             with open(self.path) as stream:
                 self.record = json.load(stream)
             if not isinstance(self.record, dict) or self.record.get("version") != 1:
                 raise ValueError("invalid recovery journal")
             self.durable = self.record
+            self.held_guard = self.record.get('state') == 'held'
             if self.record.get("state") == "tracking":
                 self.record = dict(self.record, state="interrupted",
                                    fault="Previous host session ended without final record")
@@ -119,6 +128,7 @@ class PrintRecovery:
             ("klippy:disconnect", self._disconnect),
             ("virtual_sdcard:recovery_line", self._line),
             ("virtual_sdcard:recovery_error", self._dispatch_error),
+            ("virtual_sdcard:recovery_before_resume", self._before_resume),
         ):
             self.printer.register_event_handler(event, handler)
         for name in ("STATUS", "SAVE", "HOLD", "CHECK", "RESUME", "DISCARD"):
@@ -133,6 +143,7 @@ class PrintRecovery:
                 while self.pending is None and not self.closed:
                     self.cv.wait()
                 if self.pending is None and self.closed:
+                    self.lock_stream.close()
                     return
                 record = self.pending
                 self.pending = None
@@ -157,13 +168,34 @@ class PrintRecovery:
                     self.write_error = str(exc)
 
     def _publish(self, record):
-        self.revision += 1
         record = dict(record, revision=uuid.uuid4().hex)
+        if record.get('state') == 'held':
+            self.held_guard = True
         self.record = record
         self.check_result = None
         with self.cv:
             self.pending = copy.deepcopy(record)
             self.cv.notify()
+
+    def _wait_durable(self, revision):
+        deadline = self.reactor.monotonic() + 10.
+        while True:
+            with self.cv:
+                durable, error = self.durable, self.write_error
+            if durable and durable.get('revision') == revision and not error:
+                return
+            if error or self.reactor.monotonic() >= deadline or self.printer.is_shutdown():
+                raise self.gcode.error('Recovery journal not durable; refusing SD start')
+            self.reactor.pause(self.reactor.monotonic() + 0.05)
+
+    def _before_resume(self):
+        # Invalidate a held authorization before ANY SD dispatch, even M24.
+        if not self.held_guard:
+            return
+        if self.record.get('state') == 'held':
+            self._publish(dict(self.record, state='tracking', checkpoint=None))
+        self._wait_durable(self.record['revision'])
+        self.held_guard = False
 
     def _start(self):
         if self.active:
@@ -359,6 +391,9 @@ class PrintRecovery:
             obj = self.printer.lookup_object(name, None)
             if obj is not None and hasattr(obj, "get_status"):
                 runtime[name] = obj.get_status(now)
+        shaper = self.printer.lookup_object("input_shaper", None)
+        if shaper is not None:
+            runtime["shaper_state"] = [list(axis.get_shaper()) for axis in shaper.shapers]
         heaters = self.printer.lookup_object("heaters", None)
         if heaters is not None:
             runtime["heaters"] = {name: heaters.lookup_heater(name).get_status(now)
@@ -429,7 +464,10 @@ class PrintRecovery:
             raise gcmd.error("Printer configuration changed")
         if not set("xyz").issubset(st.get("homed_axes", "")):
             raise gcmd.error("All axes must be physically referenced")
-        if len(gm.last_position) != 4 or len(cp["position"]) != 4:
+        if (len(gm.last_position) != 4 or len(st['position']) != 4 or
+                any(len(cp[k]) != 4 or not all(math.isfinite(v) for v in cp[k])
+                    for k in ('position', 'base_position', 'homing_position')) or
+                len(cp['toolhead']['position']) != 4):
             raise gcmd.error("Extra axes are not supported")
         if st["extruder"] != cp["toolhead"]["extruder"]:
             raise gcmd.error("Active extruder differs")
@@ -444,6 +482,11 @@ class PrintRecovery:
             if st[key] != cp["toolhead"][key]:
                 raise gcmd.error("Restore velocity limits first: " + key)
         runtime = cp["runtime"]
+        shaper = self.printer.lookup_object("input_shaper", None)
+        if shaper is not None:
+            current_shaping = [list(axis.get_shaper()) for axis in shaper.shapers]
+            if json.dumps(current_shaping) != json.dumps(runtime.get("shaper_state")):
+                raise gcmd.error("Restore input shaping first")
         for name, keys in (("bed_mesh", ("profile_name", "mesh_min", "mesh_max",
                                         "probed_matrix", "mesh_matrix")),
                            ("fan", ("speed",)),
@@ -506,15 +549,8 @@ class PrintRecovery:
         # Consume authorization durably BEFORE opening or dispatching the file.
         self._publish(dict(record, state="consumed"))
         revision = self.record["revision"]
-        deadline = self.reactor.monotonic() + 10.
-        while True:
-            with self.cv:
-                durable, error = self.durable, self.write_error
-            if durable and durable.get("revision") == revision and not error:
-                break
-            if error or self.reactor.monotonic() >= deadline or self.printer.is_shutdown():
-                raise gcmd.error("Could not durably consume recovery authorization")
-            self.reactor.pause(self.reactor.monotonic() + 0.05)
+        self._wait_durable(revision)
+        self.held_guard = False
         self._validate_prepared(gcmd, cp)
         self.sd._load_file(gcmd, os.path.relpath(source, self.sd.sdcard_dirname),
                            check_subdirs=True)
