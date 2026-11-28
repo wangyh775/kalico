@@ -283,6 +283,7 @@ class VirtualSD:
             self.current_file.seek(self.file_position)
         except:
             logging.exception("virtual_sdcard seek")
+            self.printer.send_event("virtual_sdcard:recovery_error", "SD seek failed")
             self.work_timer = None
             return self.reactor.NEVER
         self.print_stats.note_start()
@@ -297,6 +298,7 @@ class VirtualSD:
                     data = self.current_file.read(8192)
                 except:
                     logging.exception("virtual_sdcard read")
+                    self.printer.send_event("virtual_sdcard:recovery_error", "SD read failed")
                     break
                 if not data:
                     # End of file
@@ -354,6 +356,7 @@ class VirtualSD:
                     self.current_file.seek(self.file_position)
                 except:
                     logging.exception("virtual_sdcard seek")
+                    self.printer.send_event("virtual_sdcard:recovery_error", "SD seek failed")
                     self.work_timer = None
                     return self.reactor.NEVER
                 lines = []
