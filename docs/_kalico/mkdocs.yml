@@ -186,5 +186,6 @@ nav:
     - mydocs/temperature_fusion_design.md
     - mydocs/ExtrusionPressureControl.md
     - mydocs/Load_Cell.md
+    - 连续 E 轴运动设计: continuous_e_motion_design.md
     - mydocs/巴特沃斯滤波器.md
     - mydocs/temperature_fusion_design.md
