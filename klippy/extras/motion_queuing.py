@@ -61,6 +61,9 @@ class PrinterMotionQueuing:
         self.need_flush_time = self.need_step_gen_time = 0.0
         # "Drip" timing (for homing and probing moves)
         self.drip_start_times = []
+        # Reserved for a future exclusive continuous E transaction.
+        # No live adapter installs this fence yet.
+        self._continuous_e_fence = None
         # Register handlers
         printer.register_event_handler("klippy:shutdown", self._handle_shutdown)
 
@@ -166,6 +169,14 @@ class PrinterMotionQueuing:
         step_gen_time = max(
             want_step_gen_time, self.last_step_gen_time, flush_time
         )
+        # Validate the effective generation time, not just the requested
+        # value: last_flush_time and last_step_gen_time may advance it.
+        fence = getattr(self, "_continuous_e_fence", None)
+        if fence is not None:
+            if self.kin_flush_delay > fence.scan_delay:
+                fence.invalidate()
+                raise RuntimeError("continuous E scan window increased")
+            fence.authorize_generation(step_gen_time)
         # Invoke flush callbacks (if any)
         with self.reactor.assert_no_pause():
             for cb in self.flush_callbacks:
