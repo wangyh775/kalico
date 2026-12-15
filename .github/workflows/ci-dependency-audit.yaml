@@ -1,0 +1,38 @@
+name: Dependency audit
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * 1'
+  pull_request:
+    paths:
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'docs/_kalico/pyproject.toml'
+      - 'docs/_kalico/uv.lock'
+      - 'scripts/*requirements*.txt'
+      - '.github/workflows/ci-dependency-audit.yaml'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: ['.', 'docs/_kalico']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          version: 'latest'
+      - name: Audit locked dependencies
+        working-directory: ${{ matrix.directory }}
+        run: |
+          uv lock --check
+          uv audit --frozen

@@ -6,9 +6,16 @@ on:
     - cron: '0 0 1 * *'
   workflow_dispatch:  # Allow manual trigger for hotfixes
 
+concurrency:
+  group: monthly-release
+  cancel-in-progress: false
+
 jobs:
   create-tag:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    if: github.ref == 'refs/heads/main'
     outputs:
       tag: ${{ steps.tag.outputs.name }}
     steps:

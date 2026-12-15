@@ -63,5 +63,5 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ${{ inputs.tag && format('ghcr.io/kalicocrew/kalico:{0}', inputs.tag) || 'ghcr.io/kalicocrew/kalico:main' }}
-            ${{ inputs.tag && 'ghcr.io/kalicocrew/kalico:latest' || '' }}
+            ${{ inputs.tag && format('ghcr.io/wangyh775/kalico:{0}', inputs.tag) || 'ghcr.io/wangyh775/kalico:main' }}
+            ${{ inputs.tag && 'ghcr.io/wangyh775/kalico:latest' || '' }}

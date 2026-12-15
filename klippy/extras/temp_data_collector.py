@@ -202,7 +202,11 @@ class TemperatureDataCollector:
         if ctrl is None:
             return ""
         try:
-            st = ctrl.get_status(eventtime) if hasattr(ctrl, "get_status") else {}
+            st = (
+                ctrl.get_status(eventtime)
+                if hasattr(ctrl, "get_status")
+                else {}
+            )
             if not isinstance(st, dict):
                 st = {}
             prof = ctrl.get_profile() if hasattr(ctrl, "get_profile") else {}
@@ -211,30 +215,34 @@ class TemperatureDataCollector:
 
             ctype = self._detect_control_type()
             if ctype == "mpc_v2":
-                np_val = st.get("prediction_horizon", prof.get("prediction_horizon", ""))
-                nc_val = st.get("control_horizon", prof.get("control_horizon", ""))
-                wt_val = st.get("weight_tracking", prof.get("weight_tracking", ""))
+                np_val = st.get(
+                    "prediction_horizon", prof.get("prediction_horizon", "")
+                )
+                nc_val = st.get(
+                    "control_horizon", prof.get("control_horizon", "")
+                )
+                wt_val = st.get(
+                    "weight_tracking", prof.get("weight_tracking", "")
+                )
                 wr_val = st.get("weight_rate", prof.get("weight_rate", ""))
-                return (
-                    f"Np={np_val},"
-                    f"Nc={nc_val},"
-                    f"wt={wt_val},"
-                    f"wr={wr_val}"
-                )
+                return f"Np={np_val},Nc={nc_val},wt={wt_val},wr={wr_val}"
             elif ctype == "mpc":
-                cb = st.get("block_heat_capacity", prof.get("block_heat_capacity", ""))
-                sr = st.get("sensor_responsiveness", prof.get("sensor_responsiveness", ""))
-                at = st.get("ambient_transfer", prof.get("ambient_transfer", ""))
-                return (
-                    f"Cb={cb},"
-                    f"alpha_s={sr},"
-                    f"h_amb={at}"
+                cb = st.get(
+                    "block_heat_capacity", prof.get("block_heat_capacity", "")
                 )
+                sr = st.get(
+                    "sensor_responsiveness",
+                    prof.get("sensor_responsiveness", ""),
+                )
+                at = st.get(
+                    "ambient_transfer", prof.get("ambient_transfer", "")
+                )
+                return f"Cb={cb},alpha_s={sr},h_amb={at}"
             elif "pid" in ctype or ctype == "unknown":
                 kp = st.get("Kp", getattr(ctrl, "Kp", prof.get("pid_kp", 0)))
                 ki = st.get("Ki", getattr(ctrl, "Ki", prof.get("pid_ki", 0)))
                 kd = st.get("Kd", getattr(ctrl, "Kd", prof.get("pid_kd", 0)))
-                return f"Kp={kp}," f"Ki={ki}," f"Kd={kd}"
+                return f"Kp={kp},Ki={ki},Kd={kd}"
             else:
                 return f"type={ctype}"
         except Exception as e:
@@ -612,19 +620,27 @@ class TemperatureDataCollector:
         target_str = ""
         if getattr(self, "current_target_temp", None) is not None:
             t_val = self.current_target_temp
-            target_str = f"_{int(t_val)}C" if t_val == int(t_val) else f"_{t_val}C"
+            target_str = (
+                f"_{int(t_val)}C" if t_val == int(t_val) else f"_{t_val}C"
+            )
 
         speed_str = ""
         if getattr(self, "current_extrude_speed", None) is not None:
             s_val = self.current_extrude_speed
-            speed_str = f"_{int(s_val)}mms" if s_val == int(s_val) else f"_{s_val}mms"
+            speed_str = (
+                f"_{int(s_val)}mms" if s_val == int(s_val) else f"_{s_val}mms"
+            )
 
         if exp == "step_response":
             default_name = f"step_response_{ctype}{target_str}_{ts}.csv"
         elif exp == "extrusion_disturbance":
-            default_name = f"extrusion_disturbance_{ctype}{target_str}{speed_str}_{ts}.csv"
+            default_name = (
+                f"extrusion_disturbance_{ctype}{target_str}{speed_str}_{ts}.csv"
+            )
         else:
-            default_name = f"temp_data_{ctype}_{exp}{target_str}{speed_str}_{ts}.csv"
+            default_name = (
+                f"temp_data_{ctype}_{exp}{target_str}{speed_str}_{ts}.csv"
+            )
 
         filename = gcmd.get("FILENAME", default_name)
 
@@ -836,11 +852,13 @@ class TemperatureDataCollector:
         start_time = self.reactor.monotonic()
 
         if mode == "duration":
-            end_condition = (
-                lambda: (self.reactor.monotonic() - start_time) >= duration
-            )
+
+            def end_condition():
+                return (self.reactor.monotonic() - start_time) >= duration
         else:
-            end_condition = lambda: self._get_sensor_temp() <= target_temp
+
+            def end_condition():
+                return self._get_sensor_temp() <= target_temp
 
         while not end_condition():
             temp = self._get_sensor_temp()
