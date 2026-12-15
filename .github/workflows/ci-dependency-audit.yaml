@@ -33,56 +33,6 @@ jobs:
           version: 'latest'
       - name: Audit locked dependencies
         working-directory: ${{ matrix.directory }}
-        run: uv audit --frozen
-
-  # Prepare reviewable lock-file updates without granting the workflow write access.
-  prepare-updates:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'chore/security-ci-maintenance'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v9.0.0
-        with:
-          version: '0.13.15'
-      - name: Resolve patched versions while preserving Python compatibility
         run: |
-          uv lock --upgrade-package pillow --upgrade-package filelock --upgrade-package virtualenv --upgrade-package pytest --upgrade-package pre-commit
-          uv export --frozen -o scripts/klippy-requirements.txt --no-dev --no-hashes
-          uv export --frozen -o scripts/requirements_dev.txt --only-dev --no-hashes
-          (cd docs/_kalico && uv lock --upgrade-package certifi)
           uv lock --check
-          (cd docs/_kalico && uv lock --check)
-          git diff --stat
-      - name: Upload candidate lock and export files
-        uses: actions/upload-artifact@v7
-        with:
-          name: security-lock-candidate
-          path: |
-            uv.lock
-            scripts/klippy-requirements.txt
-            scripts/requirements_dev.txt
-            docs/_kalico/uv.lock
-          retention-days: 7
-      - name: Report candidate package versions
-        run: |
-          python3 - <<'PY'
-          import tomllib
-          from pathlib import Path
-          for path in (Path("uv.lock"), Path("docs/_kalico/uv.lock")):
-              print(path)
-              with path.open("rb") as f:
-                  for pkg in tomllib.load(f)["package"]:
-                      if pkg["name"] in {"pillow", "filelock", "virtualenv", "pytest", "certifi", "pre-commit"}:
-                          print(pkg["name"], pkg["version"], pkg.get("resolution-markers", []))
-          PY
-      - name: Audit proposed root lock
-        if: always() && !cancelled()
-        run: uv audit --frozen
-      - name: Audit proposed docs lock
-        if: always() && !cancelled()
-        working-directory: docs/_kalico
-        run: uv audit --frozen
+          uv audit --frozen
