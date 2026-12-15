@@ -14,5 +14,5 @@ uv audit --frozen
 
 在仓库设置确认 Dependabot security updates 已启用；版本更新配置不等于启用安全更新。Dependabot 生成的锁文件 PR 若未同步导出文件，需补齐后合并。
 
-## 待落实的发布与审计配置
-将 GHCR 发布目标改为 ghcr.io/wangyh775/kalico、ghcr.io/wangyh775/kalico-ci。CI 暂保留可读取的上游公开镜像引导；自有 CI 镜像发布后再切换。为月度标签、文档发布设置最小权限；建立 uv audit --frozen 根目录和文档矩阵，定期扫描及 PR 依赖变更审计。不得向不可信 PR 提供写入凭据。
+## 发布与审计配置
+GHCR 发布目标已改为 ghcr.io/wangyh775/kalico、ghcr.io/wangyh775/kalico-ci。CI 暂保留可读取的上游公开镜像引导；自有 CI 镜像发布、验证并可供 PR 读取后，在仓库 Actions variables 中设置 KALICO_CI_IMAGE=ghcr.io/wangyh775/kalico-ci:latest。月度标签、文档发布设置最小权限；新增 uv audit --frozen 根目录和文档矩阵，定期扫描及 PR 依赖变更审计。不得向不可信 PR 提供写入凭据。发布与审计仍需运行验证。
