@@ -9,7 +9,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  IMAGE: ghcr.io/kalicocrew/kalico-ci:latest
+  # Bootstrap using the public upstream image until the fork publishes its own.
+  IMAGE: ${{ vars.KALICO_CI_IMAGE || 'ghcr.io/kalicocrew/kalico-ci:latest' }}
 
 jobs:
   changes:
@@ -27,8 +28,10 @@ jobs:
           filters: |
             dependencies:
               - 'pyproject.toml'
+              - 'uv.lock'
               - 'scripts/klippy-requirements.txt'
               - 'scripts/requirements_dev.txt'
+              - '.github/workflows/ci-build_test.yaml'
             klipper:
               - 'pyproject.toml'
               - 'Makefile'
@@ -38,6 +41,7 @@ jobs:
               - 'scripts/Dockerfile-build'
               - 'scripts/buildcommands.py'
               - 'scripts/check-gcc.sh'
+              - '.github/workflows/ci-build_test.yaml'
 
   # Builds the firmware for every test config and hands the resulting
   # dicts to the test jobs, which otherwise use the ones in the image
@@ -51,7 +55,7 @@ jobs:
 
       # Pull the latest image to take advantage of layer caching
       - name: Pull docker image
-        run: docker pull $IMAGE
+        run: docker pull "$IMAGE"
 
       - name: Test Klipper build (changes to the firmware)
         run: |
@@ -59,11 +63,11 @@ jobs:
           # Clean up docker output so that github ::group: instructions
           # get recognized
           docker build --progress=plain -f scripts/Dockerfile-build \
-            -t $IMAGE . 2>&1 \
+            -t "$IMAGE" . 2>&1 \
             | sed -u -E 's/^#[0-9]+ [0-9.]+ ?//g'
 
       - name: Extract dicts
-        run: docker run --rm --entrypoint tar $IMAGE -C /ci_build -c dict | tar -x
+        run: docker run --rm --entrypoint tar "$IMAGE" -C /ci_build -c dict | tar -x
 
       - uses: actions/upload-artifact@v7
         with:
@@ -79,12 +83,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Ensure scripts/klippy-dependencies.txt is up to date
-        uses: nickcharlton/diff-check@v1.0.0
+      - uses: astral-sh/setup-uv@v9.0.0
         with:
-          command: |
-            docker run -v $PWD:/klipper $IMAGE uv export --frozen -o scripts/klippy-requirements.txt --no-dev --no-hashes
-            docker run -v $PWD:/klipper $IMAGE uv export --frozen -o scripts/requirements_dev.txt --only-dev --no-hashes
+          version: 'latest'
+
+      - name: Check lock and exported requirements
+        run: |
+          uv lock --check
+          uv export --frozen -o scripts/klippy-requirements.txt --no-dev --no-hashes
+          uv export --frozen -o scripts/requirements_dev.txt --only-dev --no-hashes
+          git diff --exit-code -- uv.lock scripts/klippy-requirements.txt scripts/requirements_dev.txt
 
   test:
     needs: [changes, firmware]
@@ -109,4 +117,4 @@ jobs:
       - name: Test Klippy
         env:
           DICTDIR: ${{ needs.firmware.result == 'success' && '/klipper/dict' || '/ci_build/dict' }}
-        run: docker run -v $PWD:/klipper -e DICTDIR $IMAGE --python ${{ matrix.python }} py.test -n auto
+        run: docker run -v "$PWD:/klipper" -e DICTDIR "$IMAGE" --locked --python ${{ matrix.python }} py.test -n auto
